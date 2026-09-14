@@ -165,6 +165,42 @@ export async function POST(request: NextRequest) {
     return redirectWith(request, error ? "error" : active ? "activated" : "deactivated");
   }
 
+  if (action === "reset_password") {
+    const userId = String(formData.get("userId") || "").trim();
+    const newPassword = String(formData.get("newPassword") || "");
+    const confirmPassword = String(formData.get("confirmPassword") || "");
+
+    if (!userId || userId === actor.id || newPassword.length < 8 || confirmPassword.length < 8) {
+      return redirectWith(request, "password_invalid");
+    }
+    if (newPassword !== confirmPassword) return redirectWith(request, "password_mismatch");
+
+    const { data: targetUser } = await service
+      .from("profiles")
+      .select("id,role")
+      .eq("id", userId)
+      .eq("tenant_id", actor.tenant_id)
+      .eq("company_id", actor.company_id)
+      .maybeSingle();
+
+    if (!targetUser || (targetUser.role === "system_admin" && actor.role !== "system_admin")) {
+      return redirectWith(request, "password_forbidden");
+    }
+
+    const { error } = await service.auth.admin.updateUserById(userId, { password: newPassword });
+    if (!error) {
+      await writeCompanyAudit({
+        companyId: actor.company_id,
+        actorId: actor.id,
+        entity: "user",
+        entityId: userId,
+        action: "reset_password"
+      });
+    }
+
+    return redirectWith(request, error ? "error" : "password_updated");
+  }
+
   if (action === "groups") {
     const userId = String(formData.get("userId") || "").trim();
     const requestedRole = String(formData.get("role") || "usuario").trim();

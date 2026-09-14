@@ -123,6 +123,25 @@ test("administracao de usuarios valida empresa do usuario e dos grupos", () => {
   assert.match(page, /name="role" value="system_admin"/);
 });
 
+test("troca administrativa de senha respeita tenant, empresa e perfil protegido", () => {
+  const route = readFileSync("src/app/api/users/route.ts", "utf8");
+  const page = readFileSync("src/app/(dashboard)/configuracoes/usuarios/page.tsx", "utf8");
+  const actions = readFileSync("src/components/settings/user-actions.tsx", "utf8");
+
+  assert.match(route, /action === "reset_password"/);
+  assert.match(route, /newPassword\.length < 8/);
+  assert.match(route, /newPassword !== confirmPassword/);
+  assert.match(route, /\.eq\("tenant_id", actor\.tenant_id\)/);
+  assert.match(route, /\.eq\("company_id", actor\.company_id\)/);
+  assert.match(route, /targetUser\.role === "system_admin" && actor\.role !== "system_admin"/);
+  assert.match(route, /auth\.admin\.updateUserById\(userId, \{ password: newPassword \}\)/);
+  assert.match(route, /action: "reset_password"/);
+  assert.doesNotMatch(route, /metadata: \{[^}]*newPassword/);
+  assert.match(page, /<UserActions/);
+  assert.match(actions, /Alterar senha/);
+  assert.match(actions, /name="confirmPassword"/);
+});
+
 test("operacoes do Inter derivam cobranca e entrada da empresa ativa", () => {
   const route = readFileSync("src/app/api/billing/inter/charges/route.ts", "utf8");
   const importRoute = readFileSync("src/app/api/billing/inter/import/route.ts", "utf8");

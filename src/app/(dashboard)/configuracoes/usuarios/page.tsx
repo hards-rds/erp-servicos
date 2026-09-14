@@ -1,6 +1,6 @@
 import { PageHeader } from "@/components/layout/page-header";
+import { UserActions } from "@/components/settings/user-actions";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 type UserGroupRow = {
@@ -44,6 +44,10 @@ const userMessages: Record<string, { type: "success" | "error"; message: string 
   updated: { type: "success", message: "Permissoes do usuario atualizadas." },
   activated: { type: "success", message: "Usuario ativado." },
   deactivated: { type: "success", message: "Usuario desativado." },
+  password_updated: { type: "success", message: "Senha do usuario alterada com sucesso." },
+  password_invalid: { type: "error", message: "Informe e confirme uma nova senha com pelo menos 8 caracteres." },
+  password_mismatch: { type: "error", message: "A confirmacao nao confere com a nova senha." },
+  password_forbidden: { type: "error", message: "Nao e permitido alterar a senha desse usuario." },
   invalid: { type: "error", message: "Preencha nome, e-mail, perfil e uma senha com pelo menos 8 caracteres." },
   duplicate: { type: "error", message: "Ja existe um usuario com esse e-mail." },
   plan_limit: { type: "error", message: "O limite de usuarios ativos do plano foi atingido. Consulte Assinatura e plano." },
@@ -194,16 +198,11 @@ export default async function UsuariosPage({
                       <td><StatusBadge tone={item.active ? "success" : "neutral"}>{item.active ? "ativo" : "inativo"}</StatusBadge></td>
                       <td>
                         {isMaster && item.id !== user?.id ? (
-                          <RowActionsMenu label={`Acoes do usuario ${item.name || item.email}`}>
-                            <form action="/api/users" method="post">
-                              <input type="hidden" name="action" value="status" />
-                              <input type="hidden" name="userId" value={item.id} />
-                              <input type="hidden" name="active" value={item.active ? "false" : "true"} />
-                              <button className="ghost-button compact-button" type="submit">
-                                {item.active ? "Desativar" : "Ativar"}
-                              </button>
-                            </form>
-                          </RowActionsMenu>
+                          <UserActions
+                            userId={item.id}
+                            userName={item.name || item.email}
+                            active={item.active}
+                          />
                         ) : (
                           <span className="muted">-</span>
                         )}
