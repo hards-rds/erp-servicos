@@ -16,10 +16,18 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 
 function redirectWith(request: NextRequest, status: string) {
+  if (request.headers.get("accept")?.includes("application/json")) {
+    return NextResponse.json({ status, message: status }, { status: 422 });
+  }
   return NextResponse.redirect(new URL(`/fiscal/emissao-nfse?status=${status}`, request.url), 303);
 }
 
 function redirectWithMessage(request: NextRequest, status: string, message: string) {
+  if (request.headers.get("accept")?.includes("application/json")) {
+    return NextResponse.json({ status, message }, {
+      status: ["processed", "queued", "already_authorized"].includes(status) ? 200 : status === "in_progress" ? 409 : 422
+    });
+  }
   const target = new URL("/fiscal/emissao-nfse", request.url);
   target.searchParams.set("status", status);
   target.searchParams.set("message", message);
@@ -104,7 +112,8 @@ async function ensureAuthorizedFinancialEntry(input: {
 export async function POST(request: NextRequest) {
   const access = await requireCompanyPermission({ module: "fiscal.nfse", action: "emitir" });
   if (!access.ok) {
-    const isForm = (request.headers.get("content-type") || "").includes("form");
+    const isForm = (request.headers.get("content-type") || "").includes("form")
+      && !request.headers.get("accept")?.includes("application/json");
     if (access.reason === "unauthorized") {
       return isForm
         ? NextResponse.redirect(new URL("/login", request.url), 303)
@@ -164,6 +173,7 @@ export async function POST(request: NextRequest) {
         company_id,
         client_id,
         status,
+        updated_at,
         financial_entry_id,
         competence,
         service_amount,
@@ -177,6 +187,12 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
 
     if (!document) return redirectWith(request, "not_found");
+    if (document.status === "autorizada") {
+      return redirectWithMessage(request, "already_authorized", "NFS-e ja autorizada nesta competencia; nao foi emitida novamente.");
+    }
+    if (!["rascunho", "validada", "enfileirada", "rejeitada", "erro_integracao"].includes(document.status)) {
+      return redirectWithMessage(request, "in_progress", "NFS-e cancelada ou em processamento. Confira o documento antes de tentar novamente.");
+    }
 
     const company = Array.isArray(document.companies) ? document.companies[0] : document.companies;
     let client = Array.isArray(document.clients) ? document.clients[0] : document.clients;
@@ -286,6 +302,16 @@ export async function POST(request: NextRequest) {
     }
 
     const runtimeCertificate = await loadRuntimeCertificate(profile.company_id);
+    // Claim the document atomically so simultaneous batches cannot emit it twice.
+    const { data: claimed, error: claimError } = await supabase.from("nfse_documents")
+      .update({ status: "enviada", updated_at: new Date().toISOString() })
+      .eq("id", document.id).eq("company_id", profile.company_id)
+      .eq("status", document.status).eq("updated_at", document.updated_at)
+      .select("id").maybeSingle();
+    if (claimError) throw new Error("Nao foi possivel reservar a NFS-e para emissao.");
+    if (!claimed) {
+      return redirectWithMessage(request, "in_progress", "Esta NFS-e ja esta sendo processada em outra solicitacao. Confira o status fiscal.");
+    }
     const result = await requestNfseNationalEmission({
       documentId: document.id,
       company,
@@ -443,6 +469,9 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Falha na emissao fiscal.";
+    if (request.headers.get("accept")?.includes("application/json")) {
+      return NextResponse.json({ status: "error", message }, { status: 500 });
+    }
     if ((request.headers.get("content-type") || "").includes("form")) {
       return NextResponse.redirect(new URL(`/fiscal/emissao-nfse?status=error&message=${encodeURIComponent(message)}`, request.url), 303);
     }

@@ -34,6 +34,8 @@ type EmissaoNfsePageProps = {
 const statusMessages: Record<string, { kind: "success" | "error"; text: string }> = {
   queued: { kind: "success", text: "NFS-e adicionada a fila. O financeiro sera gerado somente depois da autorizacao." },
   processed: { kind: "success", text: "NFS-e autorizada e vinculada ao financeiro." },
+  already_authorized: { kind: "success", text: "NFS-e ja autorizada; nenhuma nova nota foi emitida." },
+  in_progress: { kind: "error", text: "Documento cancelado ou em processamento. Confira o status fiscal." },
   rejected: { kind: "error", text: "NFS-e rejeitada na validacao fiscal. Confira os dados e a mensagem da SEFIN." },
   test_deleted: { kind: "success", text: "Documento de teste excluido; nenhum valor permaneceu no financeiro." },
   deleted_finance_kept: { kind: "success", text: "Documento excluido. O lancamento foi preservado por possuir outra vinculacao." },

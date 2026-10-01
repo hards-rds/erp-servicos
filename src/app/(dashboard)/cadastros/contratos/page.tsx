@@ -1,36 +1,12 @@
 import { PageHeader } from "@/components/layout/page-header";
-import { StatusBadge } from "@/components/ui/status-badge";
-import { RowActionsMenu } from "@/components/ui/row-actions-menu";
-import { formatBrazilianDocument, getClientLocation } from "@/lib/client-identity";
+import { ContractsBatchTable, type ContractRow } from "@/components/contracts/contracts-batch-table";
+import { CompetenceFilter } from "@/components/ui/competence-filter";
+import { resolveCompetence } from "@/lib/dates/competence";
+import { fetchAllReportRows } from "@/lib/reports/fetch-all";
 import { createServerSupabaseClient, createServiceClient } from "@/lib/supabase/server";
 
 type ContratosPageProps = {
-  searchParams?: Promise<{ status?: string }>;
-};
-
-type ContractRow = {
-  id: string;
-  client_id: string;
-  service_description: string;
-  recurring_amount: number | string;
-  periodicity: string;
-  due_day: number;
-  starts_at: string;
-  status: string;
-  auto_generate_financial: boolean;
-  auto_issue_nfse: boolean;
-  auto_generate_charge: boolean;
-  fiscal_service_data: Record<string, unknown> | null;
-  notes: string | null;
-  clients: {
-    legal_name: string;
-    document: string;
-    address: Record<string, unknown> | null;
-  } | {
-    legal_name: string;
-    document: string;
-    address: Record<string, unknown> | null;
-  }[] | null;
+  searchParams?: Promise<{ status?: string; competence?: string }>;
 };
 
 const statusMessages: Record<string, { kind: "success" | "error"; text: string }> = {
@@ -53,21 +29,14 @@ const statusMessages: Record<string, { kind: "success" | "error"; text: string }
   profile_error: { kind: "error", text: "Seu usuario ainda nao esta vinculado a uma empresa." }
 };
 
-function formatMoney(value: number | string) {
-  return Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
-
 function getClientName(contract: ContractRow) {
   const client = Array.isArray(contract.clients) ? contract.clients[0] : contract.clients;
   return client?.legal_name || "-";
 }
 
-function getClient(contract: ContractRow) {
-  return Array.isArray(contract.clients) ? contract.clients[0] : contract.clients;
-}
-
 export default async function ContratosPage({ searchParams }: ContratosPageProps) {
   const params = await searchParams;
+  const competence = resolveCompetence(params?.competence);
   const supabase = await createServerSupabaseClient();
   const {
     data: { user }
@@ -99,26 +68,30 @@ export default async function ContratosPage({ searchParams }: ContratosPageProps
   }
 
   const service = createServiceClient();
-  const [{ data: contracts }, { data: interCredential }] = profile?.company_id
+  const [contracts, { data: interCredential }, { data: canEmit }] = profile?.company_id
     ? await Promise.all([
-      supabase
+      fetchAllReportRows<ContractRow>((from, to) => supabase
         .from("contracts")
         .select("id,client_id,service_description,recurring_amount,periodicity,due_day,starts_at,status,auto_generate_financial,auto_issue_nfse,auto_generate_charge,fiscal_service_data,notes,clients(legal_name,document,address)")
         .eq("company_id", profile.company_id)
-        .order("created_at", { ascending: false })
-        .limit(50),
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<{ data: ContractRow[] | null; error: unknown }>),
       service.from("api_credentials")
         .select("id")
         .eq("company_id", profile.company_id)
         .eq("provider", "banco_inter")
         .eq("active", true)
-        .maybeSingle()
+        .maybeSingle(),
+      supabase.rpc("app_has_permission", { permission_module: "fiscal.nfse", permission_action: "emitir" })
     ])
-    : [{ data: [] }, { data: null }];
+    : [[], { data: null }, { data: false }];
   const allContracts = ((contracts || []) as ContractRow[]).sort((left, right) =>
     getClientName(left).localeCompare(getClientName(right), "pt-BR", { sensitivity: "base", numeric: true })
   );
   const message = params?.status ? statusMessages[params.status] : null;
+  const realProduction = process.env.NFSE_ENV === "production"
+    && process.env.NFSE_PRODUCTION_ENABLED === "true"
+    && process.env.NFSE_REAL_EMISSION === "true";
 
   return (
     <>
@@ -128,91 +101,11 @@ export default async function ContratosPage({ searchParams }: ContratosPageProps
         description="Gere o financeiro, a NFS-e ou o boleto separadamente em cada competencia."
         action={<a className="primary-button button-link" href="/cadastros/contratos/novo">Novo contrato</a>}
       />
+      <CompetenceFilter value={competence} pathname="/cadastros/contratos" />
       {message ? (
         <div className={message.kind === "success" ? "form-success" : "form-error"}>{message.text}</div>
       ) : null}
-      <section className="table-panel">
-          <h2>Contratos</h2>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th data-sort-default="ascending">Cliente</th>
-                  <th>Servico</th>
-                  <th>Valor</th>
-                  <th>Vencimento</th>
-                  <th>Status</th>
-                  <th>Automacao</th>
-                  <th>Acoes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allContracts.length ? (
-                  allContracts.map((contract) => {
-                    const client = getClient(contract);
-                    const location = getClientLocation(client?.address);
-
-                    return (
-                      <tr key={contract.id}>
-                        <td>
-                          <strong>{getClientName(contract)}</strong>
-                          <div className="muted">
-                            {[formatBrazilianDocument(client?.document), location].filter(Boolean).join(" - ")}
-                          </div>
-                        </td>
-                        <td>{contract.service_description}</td>
-                        <td>{formatMoney(contract.recurring_amount)}</td>
-                        <td>Dia {contract.due_day}</td>
-                        <td><StatusBadge tone={contract.status === "ativo" ? "success" : "neutral"}>{contract.status}</StatusBadge></td>
-                        <td>{[
-                          contract.auto_generate_financial ? "Financeiro" : "",
-                          contract.auto_issue_nfse ? "NFS-e" : "",
-                          contract.auto_generate_charge ? "Boleto" : ""
-                        ].filter(Boolean).join(" · ") || "Manual"}</td>
-                        <td>
-                          <RowActionsMenu label={`Acoes do contrato de ${getClientName(contract)}`}>
-                            <a
-                              className="ghost-button button-link compact-button"
-                              href={`/cadastros/contratos/${contract.id}/editar`}
-                            >
-                              Editar
-                            </a>
-                            <form action="/api/cadastros/contratos" method="post">
-                              <input type="hidden" name="action" value="generate_financial" />
-                              <input type="hidden" name="contractId" value={contract.id} />
-                              <button className="ghost-button compact-button" type="submit" disabled={contract.status !== "ativo"}>Gerar financeiro</button>
-                            </form>
-                            <form action="/api/cadastros/contratos" method="post">
-                              <input type="hidden" name="action" value="issue_nfse" />
-                              <input type="hidden" name="contractId" value={contract.id} />
-                              <button className="primary-button compact-button" type="submit" disabled={contract.status !== "ativo"}>Emitir NFS-e</button>
-                            </form>
-                            <form action="/api/cadastros/contratos" method="post">
-                              <input type="hidden" name="action" value="issue_charge" />
-                              <input type="hidden" name="contractId" value={contract.id} />
-                              <button
-                                className="ghost-button compact-button"
-                                type="submit"
-                                disabled={contract.status !== "ativo" || !interCredential}
-                                title={!interCredential ? "Banco Inter inativo" : "Emitir boleto Banco Inter"}
-                              >
-                                Emitir boleto
-                              </button>
-                            </form>
-                          </RowActionsMenu>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={7}>Nenhum contrato cadastrado.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-      </section>
+      <ContractsBatchTable key={competence} contracts={allContracts} competence={competence} canEmit={Boolean(canEmit)} realProduction={realProduction} interActive={Boolean(interCredential)} />
     </>
   );
 }

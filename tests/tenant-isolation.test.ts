@@ -167,7 +167,8 @@ test("operacoes do Inter derivam cobranca e entrada da empresa ativa", () => {
 test("contratos geram financeiro antes da fila fiscal e mantem cobranca separada", () => {
   const route = readFileSync("src/app/api/cadastros/contratos/route.ts", "utf8");
   const flow = readFileSync("src/server/services/contract-recurring-flow.ts", "utf8");
-  const page = readFileSync("src/app/(dashboard)/cadastros/contratos/page.tsx", "utf8");
+  const page = readFileSync("src/app/(dashboard)/cadastros/contratos/page.tsx", "utf8")
+    + readFileSync("src/components/contracts/contracts-batch-table.tsx", "utf8");
   const emission = readFileSync("src/app/api/fiscal/nfse/emitir/route.ts", "utf8");
 
   assert.match(route, /action === "issue_nfse"/);

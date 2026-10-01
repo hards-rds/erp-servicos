@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireCompanyPermission, writeCompanyAudit } from "@/lib/auth/api-access";
-import { competenceFromDate } from "@/lib/dates/competence";
+import { resolveCompetence } from "@/lib/dates/competence";
 import { createServerSupabaseClient, createServiceClient } from "@/lib/supabase/server";
 import {
   ensureContractCharge,
@@ -27,10 +27,11 @@ function redirectWith(request: NextRequest, status: string) {
   return NextResponse.redirect(new URL(`/cadastros/contratos?status=${status}`, request.url), 303);
 }
 
-function redirectToNfse(request: NextRequest, documentId: string) {
+function redirectToNfse(request: NextRequest, documentId: string, competence: string) {
   const target = new URL("/fiscal/emissao-nfse", request.url);
   target.searchParams.set("status", "queued");
   target.searchParams.set("documentId", documentId);
+  target.searchParams.set("competence", competence);
   return NextResponse.redirect(target, 303);
 }
 
@@ -70,6 +71,7 @@ export async function POST(request: NextRequest) {
   const formData = await request.formData();
   const action = readString(formData, "action") || "create";
   const contractId = readString(formData, "contractId");
+  const competence = resolveCompetence(readString(formData, "competence"));
   const permission = action === "issue_nfse"
     ? { module: "fiscal.nfse", action: "emitir" as const }
     : action === "issue_charge"
@@ -127,15 +129,14 @@ export async function POST(request: NextRequest) {
       const fiscalData = contract.fiscal_service_data && typeof contract.fiscal_service_data === "object"
         ? contract.fiscal_service_data as Record<string, unknown>
         : {};
-      const competence = competenceFromDate(new Date());
       const entry = await ensureContractEntry(input, competence);
       if (!entry) return redirectWith(request, "generate_error");
       const documentId = await ensureContractNfse(input, entry, fiscalData);
       if (documentId) await writeCompanyAudit({ companyId: profile.company_id, actorId: profile.id, entity: "contract", entityId: contract.id, action: "queue_nfse", metadata: { documentId } });
-      return documentId ? redirectToNfse(request, documentId) : redirectWith(request, "generate_error");
+      return documentId ? redirectToNfse(request, documentId, competence) : redirectWith(request, "generate_error");
     }
 
-    const entry = await ensureContractEntry(input, competenceFromDate(new Date()));
+    const entry = await ensureContractEntry(input, competence);
     if (!entry) return redirectWith(request, "generate_error");
     if (action === "generate_financial") {
       await writeCompanyAudit({ companyId: profile.company_id, actorId: profile.id, entity: "contract", entityId: contract.id, action: "generate_financial", metadata: { entryId: entry.entryId } });
