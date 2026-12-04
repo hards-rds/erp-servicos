@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
     "/api/fiscal/nfse/danfse": ["./node_modules/pdfkit/js/data/*.afm"],
     "/api/fiscal/nfse/emitir": ["./node_modules/pdfkit/js/data/*.afm"],
     "/api/fiscal/nfse/enviar-email": ["./node_modules/pdfkit/js/data/*.afm"],
+    "/api/configuracoes/emails/teste": ["./node_modules/pdfkit/js/data/*.afm"],
     "/api/billing/inter/recorrentes": ["./node_modules/pdfkit/js/data/*.afm"],
     "/api/billing/inter/import": ["./node_modules/pdfkit/js/data/*.afm"],
     "/api/cron/recorrencias": ["./node_modules/pdfkit/js/data/*.afm"]
