@@ -40,6 +40,17 @@ export type NfseProviderResult = {
 
 const HOMOLOGATION_HOST = "sefin.producaorestrita.nfse.gov.br";
 const PRODUCTION_HOST = "sefin.nfse.gov.br";
+const DPS_CLOCK_MARGIN_MS = 5_000;
+const dpsDateTimeFormatter = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Sao_Paulo",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23"
+});
 
 function clean(value: unknown) {
   return String(value ?? "").trim();
@@ -97,18 +108,12 @@ function dpsNumber(seed: string) {
   return (value + 1n).toString();
 }
 
-function emissionDateTime() {
-  const parts = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false
-  }).format(new Date()).replace(" ", "T");
-  return `${parts}-03:00`;
+function emissionDateTime(now: Date) {
+  const currentDate = dpsDateTimeFormatter.format(now).slice(0, 10);
+  const buffered = dpsDateTimeFormatter.format(new Date(now.getTime() - DPS_CLOCK_MARGIN_MS)).replace(" ", "T");
+  // Absorb small clock differences with SEFIN without crossing the local fiscal day.
+  const dateTime = buffered.startsWith(currentDate) ? buffered : `${currentDate}T00:00:00`;
+  return `${dateTime}-03:00`;
 }
 
 export function normalizeNfseNacionalEndpoint(value: unknown) {
@@ -153,7 +158,7 @@ export function validateNfseEnvironment(environment: string, endpoint: string) {
   return "";
 }
 
-export function buildDpsXml(input: NfseNationalInput) {
+export function buildDpsXml(input: NfseNationalInput, now = new Date()) {
   const fiscalData = input.fiscalData || {};
   const emitterFiscalData = input.company.fiscal_settings || {};
   const environment = process.env.NFSE_ENV === "production" ? "production" : "homologation";
@@ -203,7 +208,7 @@ export function buildDpsXml(input: NfseNationalInput) {
 <DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${xml(layoutVersion)}">
   <infDPS Id="${xml(dpsId)}">
     <tpAmb>${environment === "production" ? "1" : "2"}</tpAmb>
-    <dhEmi>${xml(emissionDateTime())}</dhEmi>
+    <dhEmi>${xml(emissionDateTime(now))}</dhEmi>
     <verAplic>erp-servicos-1.0</verAplic>
     <serie>${xml(series)}</serie>
     <nDPS>${xml(number)}</nDPS>
