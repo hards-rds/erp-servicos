@@ -19,7 +19,7 @@ export default async function EditarClientePage({ params }: EditarClientePagePro
     supabase.from("companies").select("service_segment").eq("id", profile.company_id).maybeSingle(),
     supabase
       .from("clients")
-      .select("id,legal_name,trade_name,document,municipal_registration,state_registration,fiscal_email,financial_email,phone,address,internal_notes")
+      .select("id,legal_name,trade_name,document,municipal_registration,state_registration,fiscal_email,financial_email,billing_copy_emails,phone,address,internal_notes")
       .eq("company_id", profile.company_id)
       .eq("id", id)
       .maybeSingle()
@@ -51,6 +51,7 @@ export default async function EditarClientePage({ params }: EditarClientePagePro
           tradeName: client.trade_name || "",
           phone: client.phone || "",
           fiscalEmail: client.fiscal_email || "",
+          billingCopyEmails: client.billing_copy_emails || [],
           financialEmail: client.financial_email || "",
           municipalRegistration: client.municipal_registration || "",
           stateRegistration: client.state_registration || "",

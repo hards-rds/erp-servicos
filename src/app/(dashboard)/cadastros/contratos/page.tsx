@@ -16,6 +16,7 @@ const statusMessages: Record<string, { kind: "success" | "error"; text: string }
   charge_issued: { kind: "success", text: "Cobranca enviada ao Banco Inter para processamento." },
   charge_error: { kind: "error", text: "O Banco Inter nao processou a cobranca. Consulte Boletos/Cobrancas." },
   inter_inactive: { kind: "error", text: "Banco Inter inativo. A emissao fiscal continua disponivel normalmente." },
+  inter_import_mode: { kind: "error", text: "Esta empresa utiliza boletos gerados pelo banco. Importe o boleto existente em Boletos e cobrancas." },
   plan_limit: { kind: "error", text: "O limite de contratos e matriculas do plano foi atingido. Consulte Assinatura e plano." },
   feature_unavailable: { kind: "error", text: "Este recurso exige o plano Pro ou Enterprise. Consulte Assinatura e plano." },
   generate_error: { kind: "error", text: "Nao foi possivel preparar o lancamento desta competencia." },

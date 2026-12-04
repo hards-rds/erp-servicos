@@ -4,6 +4,7 @@ import {
   contractNfseIdempotencyKey
 } from "../../domains/contracts/nfse-reissue.ts";
 import { dueDateForCompetence } from "../../lib/dates/competence.ts";
+import { loadBillingDispatchSettings } from "./inter-billing-settings";
 
 export type ContractFlowInput = {
   supabase: SupabaseClient;
@@ -185,6 +186,7 @@ export async function ensureContractCharge(input: ContractFlowInput, entry: Cont
     .limit(1)
     .maybeSingle();
   if (linkedCharge?.id) return linkedCharge.id as string;
+  if ((await loadBillingDispatchSettings(input.companyId)).importFromInter) return null;
 
   const chargeKey = `inter-charge:${entry.entryId}:${entry.dueDate}`;
   const payload = {

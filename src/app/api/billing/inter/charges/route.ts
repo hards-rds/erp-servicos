@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireCompanyPermission, writeCompanyAudit } from "@/lib/auth/api-access";
 import { cancelStoredInterCharge, processInterCharge } from "@/server/services/inter-charge-service";
 import { tenantHasFeature } from "@/server/services/saas-plan-service";
+import { loadBillingDispatchSettings } from "@/server/services/inter-billing-settings";
 
 export const runtime = "nodejs";
 
@@ -29,6 +30,7 @@ export async function POST(request: NextRequest) {
   let chargeId = readString(formData, "chargeId");
 
   if (action === "create") {
+    if ((await loadBillingDispatchSettings(profile.company_id)).importFromInter) return redirectWith(request, "external_mode");
     const entryId = readString(formData, "entryId");
     const { data: entry } = await supabase
       .from("financial_entries")
@@ -45,9 +47,15 @@ export async function POST(request: NextRequest) {
       status: "rascunho",
       idempotency_key: idempotencyKey,
       updated_at: new Date().toISOString()
-    }, { onConflict: "company_id,idempotency_key" }).select("id").single();
-    if (error || !charge?.id) return redirectWith(request, "create_error");
-    chargeId = charge.id;
+    }, { onConflict: "company_id,idempotency_key", ignoreDuplicates: true }).select("id").maybeSingle();
+    if (error) return redirectWith(request, "create_error");
+    if (charge?.id) chargeId = charge.id;
+    else {
+      const { data: existing } = await supabase.from("boleto_charges").select("id")
+        .eq("company_id", profile.company_id).eq("idempotency_key", idempotencyKey).maybeSingle();
+      if (!existing) return redirectWith(request, "create_error");
+      chargeId = existing.id;
+    }
   }
 
   if (!chargeId || !["create", "process", "sync", "cancel"].includes(action)) return redirectWith(request, "invalid");

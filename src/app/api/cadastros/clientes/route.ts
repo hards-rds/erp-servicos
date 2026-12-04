@@ -4,6 +4,7 @@ import { isValidCpfOrCnpj, onlyDigits } from "@/lib/validations/br-documents";
 import { isPlanLimitError } from "@/domains/billing/saas-plans";
 import { canCreateTenantResource } from "@/server/services/saas-plan-service";
 import { lookupCnpjRegistration, mergeClientRegistration } from "@/lib/integrations/brasil-api";
+import { parseCopyEmails } from "@/lib/email/recipients";
 
 function readString(formData: FormData, key: string) {
   return String(formData.get(key) || "").trim();
@@ -100,6 +101,10 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  let billingCopyEmails: string[];
+  try { billingCopyEmails = parseCopyEmails(readString(formData, "billingCopyEmails")); } catch {
+    return redirectWith(request, "invalid_copy_emails");
+  }
   const payload = {
     legal_name: legalName,
     trade_name: tradeName,
@@ -108,6 +113,7 @@ export async function POST(request: NextRequest) {
     state_registration: readString(formData, "stateRegistration") || null,
     fiscal_email: fiscalEmail,
     financial_email: financialEmail,
+    billing_copy_emails: billingCopyEmails,
     phone,
     address,
     internal_notes: readString(formData, "internalNotes") || null,

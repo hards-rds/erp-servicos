@@ -1,103 +1,24 @@
 import { createServiceClient } from "@/lib/supabase/server";
+import { copyRecipients, parseCopyEmails } from "@/lib/email/recipients";
 
-type Attachment = {
-  filename: string;
-  content: Buffer;
-  contentType: string;
-};
+import { sendWithResend, sendWithSendGrid, type Attachment, type EmailResult } from "@/lib/email/fiscal-transports";
 
-type EmailResult = {
-  ok: boolean;
-  provider: string;
-  messageId?: string;
-  error?: string;
-};
-
-function clean(value: unknown) {
-  return String(value ?? "").trim();
-}
-
-async function sendWithResend(options: {
-  apiKey: string;
-  from: string;
-  replyTo?: string;
-  to: string;
-  subject: string;
-  html: string;
-  attachments: Attachment[];
-}): Promise<EmailResult> {
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${options.apiKey}`,
-      "content-type": "application/json"
-    },
-    body: JSON.stringify({
-      from: options.from,
-      to: [options.to],
-      reply_to: options.replyTo || undefined,
-      subject: options.subject,
-      html: options.html,
-      attachments: options.attachments.map((attachment) => ({
-        filename: attachment.filename,
-        content: attachment.content.toString("base64")
-      }))
-    })
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    return { ok: false, provider: "resend", error: clean(payload.message) || `HTTP ${response.status}` };
-  }
-  return { ok: true, provider: "resend", messageId: clean(payload.id) };
-}
-
-async function sendWithSendGrid(options: {
-  apiKey: string;
-  from: string;
-  replyTo?: string;
-  to: string;
-  subject: string;
-  html: string;
-  attachments: Attachment[];
-}): Promise<EmailResult> {
-  const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${options.apiKey}`,
-      "content-type": "application/json"
-    },
-    body: JSON.stringify({
-      personalizations: [{ to: [{ email: options.to }] }],
-      from: { email: options.from },
-      reply_to: options.replyTo ? { email: options.replyTo } : undefined,
-      subject: options.subject,
-      content: [{ type: "text/html", value: options.html }],
-      attachments: options.attachments.map((attachment) => ({
-        filename: attachment.filename,
-        content: attachment.content.toString("base64"),
-        type: attachment.contentType,
-        disposition: "attachment"
-      }))
-    })
-  });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    return { ok: false, provider: "sendgrid", error: clean(payload.errors?.[0]?.message) || `HTTP ${response.status}` };
-  }
-  return { ok: true, provider: "sendgrid", messageId: response.headers.get("x-message-id") || undefined };
-}
+function clean(value: unknown) { return String(value ?? "").trim(); }
 
 export async function sendFiscalDocumentEmail(options: {
+  cc?: string[];
+  clientId?: string;
+  idempotencyKey?: string;
   companyId: string;
   to: string;
   subject: string;
   html: string;
   attachments: Attachment[];
-}) {
+}): Promise<EmailResult> {
   const supabase = createServiceClient();
-  const { data: settings } = await supabase
+  const { data: settings, error: settingsError } = await supabase
     .from("email_settings")
-    .select("provider,email_from,reply_to")
+    .select("provider,email_from,reply_to,copy_emails")
     .eq("company_id", options.companyId)
     .maybeSingle();
 
@@ -105,6 +26,17 @@ export async function sendFiscalDocumentEmail(options: {
   const from = clean(settings?.email_from || process.env.EMAIL_FROM);
   const replyTo = clean(settings?.reply_to || process.env.EMAIL_REPLY_TO);
   const apiKey = clean(process.env.EMAIL_API_KEY);
+  if (settingsError) return { ok: false, provider, error: "Nao foi possivel carregar a configuracao de e-mail e as copias." };
+  const { data: client, error: clientError } = options.clientId ? await supabase.from("clients")
+    .select("billing_copy_emails").eq("id", options.clientId).eq("company_id", options.companyId).maybeSingle() : { data: null, error: null };
+  if (clientError || (options.clientId && !client)) return { ok: false, provider, error: "Nao foi possivel conferir as copias do cliente." };
+  let cc: string[];
+  try {
+    if (parseCopyEmails(options.to).length !== 1 || /[;,\r\n]/.test(options.to)) {
+      return { ok: false, provider, error: "Cliente sem um e-mail fiscal valido." };
+    }
+    cc = copyRecipients(options.to, parseCopyEmails(settings?.copy_emails), parseCopyEmails(client?.billing_copy_emails), options.cc);
+  } catch (error) { return { ok: false, provider, error: error instanceof Error ? error.message : "Destinatarios invalidos." }; }
 
   if (!options.to) return { ok: false, provider: provider || "none", error: "Cliente sem email fiscal cadastrado." };
   if (!provider || !from || !apiKey) {
@@ -112,10 +44,10 @@ export async function sendFiscalDocumentEmail(options: {
   }
 
   if (provider === "resend") {
-    return sendWithResend({ apiKey, from, replyTo, to: options.to, subject: options.subject, html: options.html, attachments: options.attachments });
+    return { ...await sendWithResend({ apiKey, from, replyTo, cc, idempotencyKey: options.idempotencyKey, to: options.to, subject: options.subject, html: options.html, attachments: options.attachments }), cc };
   }
   if (provider === "sendgrid") {
-    return sendWithSendGrid({ apiKey, from, replyTo, to: options.to, subject: options.subject, html: options.html, attachments: options.attachments });
+    return { ...await sendWithSendGrid({ apiKey, from, replyTo, cc, to: options.to, subject: options.subject, html: options.html, attachments: options.attachments }), cc };
   }
 
   return { ok: false, provider, error: "Provedor de email nao suportado. Use resend ou sendgrid." };
@@ -133,11 +65,12 @@ export async function logFiscalEmail(options: {
     company_id: options.companyId,
     recipient: options.recipient,
     subject: options.subject,
-    status: options.result.ok ? "enviado" : "erro",
+    status: options.result.ok ? "enviado" : options.result.uncertain ? "incerto" : "erro",
     provider_message_id: options.result.messageId || null,
     metadata: {
       provider: options.result.provider,
       error: options.result.error || null,
+      copyEmails: options.result.cc || [],
       ...(options.metadata || {})
     }
   });

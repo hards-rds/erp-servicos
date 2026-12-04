@@ -12,6 +12,7 @@ import { processInterCharge } from "@/server/services/inter-charge-service";
 import { isPlanLimitError } from "@/domains/billing/saas-plans";
 import { canCreateTenantResource, tenantHasFeature } from "@/server/services/saas-plan-service";
 import { collectIbsCbsServiceData, validateIbsCbsServiceData } from "@/domains/fiscal/ibs-cbs";
+import { loadBillingDispatchSettings } from "@/server/services/inter-billing-settings";
 
 function readString(formData: FormData, key: string) {
   return String(formData.get(key) || "").trim();
@@ -92,6 +93,7 @@ export async function POST(request: NextRequest) {
     if (!contract || contract.status !== "ativo") return redirectWith(request, "inactive");
 
     if (action === "issue_charge") {
+      if ((await loadBillingDispatchSettings(profile.company_id)).importFromInter) return redirectWith(request, "inter_import_mode");
       if (!(await tenantHasFeature(profile.tenant_id, "api_integrations"))) return redirectWith(request, "feature_unavailable");
       const service = createServiceClient();
       const { data: interCredential } = await service

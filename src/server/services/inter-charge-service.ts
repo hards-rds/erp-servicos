@@ -6,11 +6,14 @@ import {
   createInterCharge,
   downloadInterChargePdf,
   getInterCharge,
-  listInterCharges
+  listInterCharges,
+  parseInterListedCharge
 } from "@/lib/integrations/inter-client";
 import { loadActiveInterCredentials } from "@/lib/integrations/inter-credentials";
 import { lookupCnpjRegistration } from "@/lib/integrations/brasil-api";
 import { createServiceClient } from "@/lib/supabase/server";
+import { matchesInterEntry } from "@/domains/billing/inter-recurring";
+import { assertInterChargeCreationAllowed } from "@/server/services/inter-billing-settings";
 
 type Row = Record<string, unknown>;
 
@@ -191,7 +194,7 @@ export async function importStoredInterCharge(input: {
   const supabase = createServiceClient();
   const { data: entry, error: entryError } = await supabase
     .from("financial_entries")
-    .select("id,status,due_date")
+    .select("id,client_id,competence,net_amount,status,due_date,clients(company_id,document,legal_name,fiscal_email)")
     .eq("id", input.entryId)
     .eq("company_id", input.companyId)
     .maybeSingle();
@@ -215,6 +218,17 @@ export async function importStoredInterCharge(input: {
   if (verifiedExternalId !== input.externalId) {
     throw new Error("O Banco Inter retornou um identificador diferente do solicitado.");
   }
+  const payer = relation(entry.clients);
+  const listed = parseInterListedCharge(payload);
+  if (!listed || !payer || payer.company_id !== input.companyId || !matchesInterEntry(listed, {
+    id: entry.id, clientId: entry.client_id, competence: entry.competence, amount: Number(entry.net_amount),
+    dueDate: entry.due_date, status: entry.status, document: payer.document,
+    clientName: payer.legal_name, fiscalEmail: payer.fiscal_email || ""
+  }, entry.competence)) throw new Error("CPF/CNPJ, valor ou vencimento do boleto divergem da entrada selecionada.");
+  const { data: conflicting, error: conflictError } = await supabase.from("boleto_charges").select("id")
+    .eq("company_id", input.companyId).eq("financial_entry_id", entry.id).not("external_id", "is", null)
+    .neq("external_id", input.externalId).neq("status", "cancelada").limit(1);
+  if (conflictError || conflicting?.length) throw new Error("Esta entrada ja possui outro boleto ativo ou nao foi possivel conferir seus vinculos.");
 
   let chargeId = clean(alreadyLinked?.id);
   if (!chargeId) {
@@ -224,6 +238,7 @@ export async function importStoredInterCharge(input: {
       .eq("company_id", input.companyId)
       .eq("financial_entry_id", entry.id)
       .is("external_id", null)
+      .neq("status", "cancelada")
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -262,11 +277,12 @@ export async function importStoredInterCharge(input: {
     }
   }
 
-  await supabase
+  const { data: linkedEntry, error: linkEntryError } = await supabase
     .from("financial_entries")
     .update({ charge_id: chargeId, updated_by: input.actorId || null, updated_at: new Date().toISOString() })
     .eq("id", entry.id)
-    .eq("company_id", input.companyId);
+    .eq("company_id", input.companyId).neq("status", "cancelado").select("id").maybeSingle();
+  if (linkEntryError || !linkedEntry) throw new Error("Nao foi possivel confirmar o vinculo do boleto com a entrada financeira.");
 
   const result = await applyInterChargePayload({
     companyId: input.companyId,
@@ -321,6 +337,7 @@ export async function processInterCharge(companyId: string, chargeId: string, ac
       return { ok: true, status: mapInterChargeStatus(firstValue(payload, ["situacao", "status"])) };
     }
 
+    await assertInterChargeCreationAllowed(companyId);
     const address = await resolvePayerAddress(companyId, client);
     const result = await createInterCharge({
       entryId: clean(entry.id),

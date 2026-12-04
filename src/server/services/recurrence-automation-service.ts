@@ -10,6 +10,7 @@ import {
   type ContractFlowInput
 } from "./contract-recurring-flow.ts";
 import { processInterCharge } from "./inter-charge-service.ts";
+import { loadBillingDispatchSettings } from "./inter-billing-settings";
 
 type ContractRow = {
   id: string;
@@ -142,7 +143,7 @@ async function processContract(contract: ContractRow, competence: string) {
       }
     }
 
-    if (contract.auto_generate_charge) {
+    if (contract.auto_generate_charge && !(await loadBillingDispatchSettings(contract.company_id)).importFromInter) {
       const { data: credential } = await supabase.from("api_credentials")
         .select("id")
         .eq("company_id", contract.company_id)

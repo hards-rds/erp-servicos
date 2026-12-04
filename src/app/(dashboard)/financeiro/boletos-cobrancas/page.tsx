@@ -8,6 +8,7 @@ import { mapInterChargeStatus } from "@/domains/billing/inter";
 import type { InterListedCharge } from "@/lib/integrations/inter-client";
 import { createServerSupabaseClient, createServiceClient } from "@/lib/supabase/server";
 import { listStoredInterCharges } from "@/server/services/inter-charge-service";
+import { InterRecurringPanel, type FiscalDeliveryRow } from "@/components/finance/inter-recurring-panel";
 
 type PageProps = { searchParams?: Promise<{ status?: string; competence?: string; inter?: string }> };
 
@@ -38,7 +39,8 @@ const messages: Record<string, { kind: "success" | "error"; text: string }> = {
   profile_error: { kind: "error", text: "Seu usuario nao esta vinculado a uma empresa ativa." },
   imported: { kind: "success", text: "Cobranca do Inter vinculada e situacao financeira atualizada." },
   import_error: { kind: "error", text: "Nao foi possivel vincular a cobranca. Atualize a consulta e tente novamente." },
-  import_invalid: { kind: "error", text: "Selecione uma entrada financeira para vincular a cobranca." }
+  import_invalid: { kind: "error", text: "Selecione uma entrada financeira para vincular a cobranca." },
+  external_mode: { kind: "error", text: "Modo de importacao ativo. Utilize o boleto ja gerado pelo banco; nenhuma nova cobranca foi emitida." }
 };
 
 function relation<T>(value: T | T[] | null) {
@@ -93,6 +95,16 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
     ? await supabase.from("profiles").select("company_id").eq("id", user.id).maybeSingle()
     : { data: null };
   const service = createServiceClient();
+  const { data: dispatchSettings, error: dispatchError } = profile?.company_id ? await supabase.from("billing_dispatch_settings")
+    .select("import_inter_recurring,automatic_send").eq("company_id", profile.company_id).maybeSingle() : { data: null, error: null };
+  const { data: deliveries } = profile?.company_id && !dispatchError ? await supabase.from("fiscal_deliveries")
+    .select("id,nfse_document_id,status,recipient,copy_emails,error_message,created_at,updated_at,sent_at,nfse_documents!inner(competence)")
+    .eq("company_id", profile.company_id).eq("nfse_documents.competence", competence).order("created_at", { ascending: false }).limit(100) : { data: [] };
+  const permissions: Record<string, boolean> = {};
+  for (const [key, module, action] of [["configure", "financeiro.cobrancas", "editar"], ["import", "financeiro.cobrancas", "criar"], ["send", "fiscal.notas", "emitir"]]) {
+    const { data } = await supabase.rpc("app_has_permission", { permission_module: module, permission_action: action });
+    permissions[key] = data === true;
+  }
   const [{ data: charges }, { data: entries }, { data: interCredential }] = profile?.company_id
     ? await Promise.all([
       supabase.from("boleto_charges")
@@ -137,6 +149,10 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
         action={<a className="ghost-button button-link" href="/configuracoes/apis">Configurar Inter</a>}
       />
       <CompetenceFilter value={competence} pathname="/financeiro/boletos-cobrancas" />
+      {dispatchError ? <div className="form-error">Aplique a migracao de faturamento para habilitar a importacao recorrente e o acompanhamento de envios.</div> : <InterRecurringPanel
+        key={competence} competence={competence} enabled={dispatchSettings?.import_inter_recurring === true} automaticSend={dispatchSettings?.automatic_send === true}
+        canConfigure={permissions.configure} canImport={permissions.import} canSend={permissions.send} deliveries={(deliveries || []) as FiscalDeliveryRow[]}
+      />}
       {message ? <div className={message.kind === "success" ? "form-success" : "form-error"}>{message.text}</div> : null}
       {!interCredential ? <div className="form-error">Configure e ative o Banco Inter antes de emitir cobrancas.</div> : null}
       <section className="table-panel">
@@ -217,7 +233,7 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
                         chargeId={charge.id}
                         externalId={charge.external_id}
                         status={charge.status}
-                        integrationConfigured={Boolean(interCredential)}
+                        integrationConfigured={Boolean(interCredential) && (!dispatchSettings?.import_inter_recurring || Boolean(charge.external_id))}
                       />
                     </td>
                   </tr>
@@ -238,7 +254,7 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
                 return (
                   <tr key={entry.id}>
                     <td>{client?.legal_name || "-"}</td><td>{entry.description}</td><td>{formatDate(entry.due_date)}</td><td>{formatMoney(entry.net_amount)}</td>
-                    <td><RowActionsMenu label={`Acoes da entrada ${entry.description}`}><form action="/api/billing/inter/charges" method="post"><input type="hidden" name="action" value="create" /><input type="hidden" name="entryId" value={entry.id} /><button className="primary-button compact-button" type="submit" disabled={!interCredential}>Gerar cobranca</button></form></RowActionsMenu></td>
+                    <td><RowActionsMenu label={`Acoes da entrada ${entry.description}`}><form action="/api/billing/inter/charges" method="post"><input type="hidden" name="action" value="create" /><input type="hidden" name="entryId" value={entry.id} /><button className="primary-button compact-button" type="submit" disabled={!interCredential || dispatchSettings?.import_inter_recurring}>Gerar cobranca</button></form></RowActionsMenu></td>
                   </tr>
                 );
               }) : <tr><td colSpan={5}>Todas as entradas elegiveis ja possuem cobranca.</td></tr>}

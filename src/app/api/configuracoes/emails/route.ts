@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireCompanyPermission, writeCompanyAudit } from "@/lib/auth/api-access";
 import { createServiceClient } from "@/lib/supabase/server";
+import { parseCopyEmails } from "@/lib/email/recipients";
 
 export const runtime = "nodejs";
 
@@ -20,6 +21,10 @@ export async function POST(request: NextRequest) {
   const provider = read(formData, "provider").toLowerCase();
   const emailFrom = read(formData, "emailFrom");
   const replyTo = read(formData, "replyTo");
+  let copyEmails: string[];
+  try { copyEmails = parseCopyEmails(read(formData, "copyEmails")); } catch {
+    return NextResponse.redirect(new URL("/configuracoes/emails?status=invalid_copy_emails", request.url), 303);
+  }
   if (!["resend", "sendgrid", ""].includes(provider) || !emailFrom) {
     return NextResponse.redirect(new URL("/configuracoes/emails?status=invalid", request.url), 303);
   }
@@ -29,6 +34,7 @@ export async function POST(request: NextRequest) {
     provider,
     email_from: emailFrom,
     reply_to: replyTo || null,
+    copy_emails: copyEmails,
     updated_at: new Date().toISOString()
   };
   const service = createServiceClient();

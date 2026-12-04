@@ -27,6 +27,7 @@ type LookupResponse = {
 };
 
 type ClientFormValues = {
+  billingCopyEmails?: string[];
   id?: string;
   document?: string;
   legalName?: string;
@@ -189,6 +190,10 @@ export function ClientForm({ action = "create", initialValues, submitLabel }: Cl
           onChange={(event) => setFields({ ...fields, phone: event.target.value })}
           placeholder="(00) 00000-0000"
         />
+      </label>
+      <label>
+        E-mails de acompanhamento (copia)
+        <textarea name="billingCopyEmails" defaultValue={(initialValues?.billingCopyEmails || []).join("; ")} placeholder="responsavel@cliente.com; contador@cliente.com" />
       </label>
       <div className="form-grid">
         <label>

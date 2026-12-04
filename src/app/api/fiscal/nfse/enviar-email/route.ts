@@ -5,6 +5,8 @@ import { generateAndAttachDanfsePdf } from "@/lib/fiscal/danfse";
 import { logFiscalEmail, sendFiscalDocumentEmail } from "@/lib/email/fiscal-email";
 import { resolveOfficialNfseNumber } from "@/lib/fiscal/nfse-xml";
 import { getStoredInterChargePdf } from "@/server/services/inter-charge-service";
+import { loadBillingDispatchSettings } from "@/server/services/inter-billing-settings";
+import { sendImportedNfseDocuments } from "@/server/services/inter-billing-delivery";
 
 export const runtime = "nodejs";
 
@@ -36,7 +38,7 @@ export async function POST(request: NextRequest) {
     const service = createServiceClient();
     const { data: document } = await service
       .from("nfse_documents")
-      .select("id,company_id,status,external_id,response_payload,request_payload,financial_entry_id,competence,clients(legal_name,fiscal_email)")
+      .select("id,company_id,client_id,status,external_id,response_payload,request_payload,financial_entry_id,competence,clients(legal_name,fiscal_email)")
       .eq("id", documentId)
       .eq("company_id", profile.company_id)
       .maybeSingle();
@@ -44,6 +46,14 @@ export async function POST(request: NextRequest) {
     if (!document) return redirectWith(request, "not_found", "Documento fiscal nao encontrado.");
     if (!["autorizada", "cancelada"].includes(String(document.status))) {
       return redirectWith(request, "email_error", "Envio disponivel somente para NFS-e autorizada ou cancelada.");
+    }
+    const settings = await loadBillingDispatchSettings(document.company_id);
+    const { data: imported } = document.financial_entry_id ? await service.from("boleto_charges")
+      .select("id").eq("company_id", document.company_id).eq("financial_entry_id", document.financial_entry_id)
+      .eq("request_payload->>source", "inter_import").neq("status", "cancelada").limit(1) : { data: [] };
+    if (document.status === "autorizada" && (settings.importFromInter || imported?.length)) {
+      const delivery = await sendImportedNfseDocuments(document.company_id, document.id, profile.id, true);
+      return redirectWith(request, delivery.status === "enviado" ? "email_sent" : "email_error", delivery.message);
     }
 
     const client = Array.isArray(document.clients) ? document.clients[0] : document.clients;
@@ -79,6 +89,7 @@ export async function POST(request: NextRequest) {
     const subject = `${number ? `NFS-e ${number}` : "Documento NFS-e"}${includeCharge ? " e boleto" : ""} - Mundo Livre tecnologia`;
     const result = await sendFiscalDocumentEmail({
       companyId: document.company_id,
+      clientId: document.client_id,
       to: recipient,
       subject,
       html: `

@@ -254,7 +254,7 @@ export async function getInterCharge(codigoSolicitacao: string, credentials: Int
   return payload;
 }
 
-function listedCharge(value: unknown): InterListedCharge | null {
+export function parseInterListedCharge(value: unknown): InterListedCharge | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const payload = value as JsonRow;
   const charge = payload.cobranca && typeof payload.cobranca === "object" && !Array.isArray(payload.cobranca)
@@ -316,12 +316,13 @@ export async function listInterCharges(input: {
     }
 
     const pageCharges = Array.isArray(payload.cobrancas)
-      ? payload.cobrancas.map(listedCharge).filter((charge): charge is InterListedCharge => Boolean(charge))
+      ? payload.cobrancas.map(parseInterListedCharge).filter((charge): charge is InterListedCharge => Boolean(charge))
       : [];
     charges.push(...pageCharges);
     const lastPage = payload.ultimaPagina === true;
     const totalPages = Number(payload.totalPaginas || 0);
     if (lastPage || pageCharges.length === 0 || (totalPages > 0 && page + 1 >= totalPages)) break;
+    if (page + 1 === maxPages) throw new Error("Consulta do Inter excedeu o limite de paginas. Reduza o periodo antes de importar.");
   }
 
   return charges;

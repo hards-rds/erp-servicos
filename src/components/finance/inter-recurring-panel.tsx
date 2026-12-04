@@ -1,0 +1,129 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Mail, RefreshCw, Save, Download } from "lucide-react";
+import type { InterBillingMatch } from "@/domains/billing/inter-recurring";
+import { formatBrazilianDocument } from "@/lib/client-identity";
+
+export type FiscalDeliveryRow = {
+  id: string; nfse_document_id: string; status: string; recipient: string | null; copy_emails: string[];
+  error_message: string | null; created_at: string; updated_at?: string; sent_at: string | null;
+};
+
+export function InterRecurringPanel({ competence, enabled, automaticSend, canConfigure, canImport, canSend, deliveries }: {
+  competence: string; enabled: boolean; automaticSend: boolean; canConfigure: boolean; canImport: boolean; canSend: boolean; deliveries: FiscalDeliveryRow[];
+}) {
+  const [mode, setMode] = useState(enabled);
+  const [automatic, setAutomatic] = useState(automaticSend);
+  const [busy, setBusy] = useState(false);
+  const [matches, setMatches] = useState<InterBillingMatch[] | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [message, setMessage] = useState("");
+  const [results, setResults] = useState<Record<string, string>>({});
+  const [progress, setProgress] = useState(0);
+  const [history, setHistory] = useState(deliveries);
+  const lock = useRef(false);
+  const checkbox = useRef<HTMLInputElement>(null);
+  const selectable = (matches || []).filter((item) => item.canImport);
+  const allSelected = selectable.length > 0 && selectable.every((item) => selected.includes(item.externalId));
+  useEffect(() => { if (checkbox.current) checkbox.current.indeterminate = selected.length > 0 && !allSelected; }, [selected.length, allSelected]);
+
+  async function api(body: Record<string, unknown>) {
+    const response = await fetch("/api/billing/inter/recorrentes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || "Nao foi possivel concluir a operacao.");
+    return data;
+  }
+  async function perform(task: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); setMessage("");
+    try { await task(); } catch (error) { setMessage(error instanceof Error ? error.message : "Falha de comunicacao. Confira o acompanhamento antes de repetir."); }
+    finally { lock.current = false; setBusy(false); }
+  }
+  async function save() {
+    if (mode && !window.confirm(`Usar somente boletos gerados pelo Inter nesta empresa? A emissao de novos boletos pelo sistema ficara bloqueada.${automatic ? "\nNota e boleto serao enviados automaticamente quando estiverem disponiveis, incluindo copias de acompanhamento." : ""}`)) return;
+    await perform(async () => {
+      await api({ action: "configure", enabled: mode, automaticSend: mode && automatic });
+      window.location.assign(`/financeiro/boletos-cobrancas?competence=${competence}`);
+    });
+  }
+  async function scan() {
+    await perform(async () => {
+      const data = await api({ action: "preview", competence });
+      setMatches(data.matches); setSelected([]); setResults({});
+    });
+  }
+  async function process(send: boolean) {
+    if (!selected.length || !enabled) return;
+    if (!window.confirm(`${send ? "Importar e enviar nota + boleto ao e-mail fiscal do cliente e as copias cadastradas" : "Importar e vincular os boletos, sem enviar e-mails"}?\n${selected.length} boleto(s), competencia ${competence}. Nenhum boleto novo sera emitido.`)) return;
+    const items = selectable.filter((item) => selected.includes(item.externalId));
+    await perform(async () => {
+      setProgress(0); setResults({});
+      for (let index = 0; index < items.length; index += 1) {
+        const item = items[index];
+        try {
+          const data = await api({ action: "process", competence, externalId: item.externalId, entryId: item.entryId, send });
+          setResults((current) => ({ ...current, [item.externalId]: data.message }));
+        } catch (error) {
+          setResults((current) => ({ ...current, [item.externalId]: error instanceof Error ? error.message : "Confira o status antes de tentar novamente." }));
+        }
+        setProgress(index + 1);
+      }
+      setSelected([]);
+      const updated = await api({ action: "history", competence });
+      setHistory(updated.deliveries);
+      setMessage("Lote concluido. Confira o resultado de cada boleto e o acompanhamento dos envios.");
+    });
+  }
+  async function retry(delivery: FiscalDeliveryRow) {
+    if (!window.confirm(`Tentar novamente o envio para ${delivery.recipient || "o e-mail fiscal cadastrado"}, com as copias cadastradas?`)) return;
+    await perform(async () => {
+      const result = await api({ action: "retry", documentId: delivery.nfse_document_id });
+      setMessage(result.message);
+      const updated = await api({ action: "history", competence }); setHistory(updated.deliveries);
+    });
+  }
+  return <>
+    <section className="form-panel form-stack">
+      <h2>Boletos recorrentes do Inter</h2>
+      <div className="form-grid">
+        <label>Origem das cobrancas da empresa
+          <select value={mode ? "inter" : "system"} disabled={busy || !canConfigure} onChange={(event) => { setMode(event.target.value === "inter"); if (event.target.value !== "inter") setAutomatic(false); }}>
+            <option value="system">Emitir boletos pelo sistema</option><option value="inter">Gerados no Inter: somente importar</option>
+          </select>
+        </label>
+        <label className="checkbox-row"><input type="checkbox" checked={automatic} disabled={busy || !mode || !canConfigure || !canSend} onChange={(event) => setAutomatic(event.target.checked)} /><span>Enviar automaticamente a nota autorizada e o boleto vinculado</span></label>
+      </div>
+      <div className="table-actions">
+        <button className="primary-button compact-button" type="button" onClick={save} disabled={busy || !canConfigure}><Save size={16} aria-hidden="true" />Salvar modo de cobranca</button>
+        <a className="ghost-button button-link compact-button" href="/configuracoes/emails">E-mails de acompanhamento</a>
+        <button className="ghost-button compact-button" type="button" onClick={scan} disabled={busy}><RefreshCw size={16} aria-hidden="true" />Consultar boletos do mes</button>
+      </div>
+      {message ? <div className="form-warning" role="status">{message}</div> : null}
+    </section>
+    {matches ? <section className="table-panel">
+      <div className="table-panel-heading"><h2>Conferencia de vinculos</h2><div className="batch-toolbar">
+        <span aria-live="polite">{busy ? `${progress} processado(s)` : `${selected.length} selecionado(s)`}</span>
+        <button className="ghost-button compact-button" type="button" disabled={busy || !enabled || !canImport || !selected.length} onClick={() => process(false)}><Download size={16} aria-hidden="true" />Importar</button>
+        <button className="primary-button compact-button" type="button" disabled={busy || !enabled || !canImport || !canSend || !selected.length} onClick={() => process(true)}><Mail size={16} aria-hidden="true" />Importar e enviar</button>
+      </div></div>
+      <div className="table-wrap"><table><thead><tr>
+        <th className="selection-cell"><input ref={checkbox} className="table-checkbox" type="checkbox" aria-label="Selecionar todos os boletos com vinculo unico" checked={allSelected} disabled={busy || !canImport || !enabled || !selectable.length} onChange={(event) => setSelected(event.target.checked ? selectable.map((item) => item.externalId) : [])} /></th>
+        <th>Cliente</th><th>Vencimento</th><th>Valor</th><th>NFS-e</th><th>E-mail fiscal</th><th>Resultado</th>
+      </tr></thead><tbody>{matches.length ? matches.map((item) => <tr key={item.externalId}>
+        <td className="selection-cell"><input className="table-checkbox" type="checkbox" aria-label={`Selecionar boleto de ${item.payerName}, ${formatBrazilianDocument(item.payerDocument)}`} checked={selected.includes(item.externalId)} disabled={busy || !enabled || !canImport || !item.canImport} onChange={(event) => setSelected((current) => event.target.checked ? [...new Set([...current, item.externalId])] : current.filter((id) => id !== item.externalId))} /></td>
+        <td><strong>{item.payerName}</strong><div className="muted">{formatBrazilianDocument(item.payerDocument)}</div></td>
+        <td>{item.dueDate.split("-").reverse().join("/")}</td><td>{item.amount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td>
+        <td>{item.documentId ? <a href={`/fiscal/emissao-nfse?competence=${competence}&documentId=${item.documentId}`}>Autorizada</a> : "Pendente"}</td>
+        <td>{item.fiscalEmail || "-"}</td><td>{results[item.externalId] || item.reason}</td>
+      </tr>) : <tr><td colSpan={7}>Nenhum boleto encontrado no periodo.</td></tr>}</tbody></table></div>
+    </section> : null}
+    <section className="table-panel"><h2>Acompanhamento de envios</h2><div className="table-wrap"><table><thead><tr>
+      <th>Data</th><th>Destinatario</th><th>Copias</th><th>Status</th><th>Detalhe</th><th>Acoes</th>
+    </tr></thead><tbody>{history.length ? history.map((delivery) => <tr key={delivery.id}>
+      <td>{new Date(delivery.sent_at || delivery.created_at).toLocaleString("pt-BR")}</td><td>{delivery.recipient || "-"}</td>
+      <td>{delivery.copy_emails.join("; ") || "-"}</td><td>{delivery.status}</td><td>{delivery.error_message || "-"}</td>
+      <td>{(delivery.status === "erro" || (delivery.status === "preparando" && Date.parse(delivery.updated_at || delivery.created_at) < Date.now() - 600_000)) && canSend ? <button className="ghost-button compact-button" type="button" disabled={busy} onClick={() => retry(delivery)}><RefreshCw size={16} aria-hidden="true" />Tentar novamente</button> : "-"}</td>
+    </tr>) : <tr><td colSpan={6}>Nenhum envio registrado.</td></tr>}</tbody></table></div></section>
+  </>;
+}

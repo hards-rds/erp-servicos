@@ -11,6 +11,8 @@ import { onlyDigits } from "@/lib/validations/br-documents";
 import { ensureContractCharge } from "@/server/services/contract-recurring-flow";
 import { getStoredInterChargePdf, processInterCharge } from "@/server/services/inter-charge-service";
 import { tenantHasFeature } from "@/server/services/saas-plan-service";
+import { loadBillingDispatchSettings } from "@/server/services/inter-billing-settings";
+import { sendImportedNfseDocuments } from "@/server/services/inter-billing-delivery";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -136,6 +138,7 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData();
     const nfseDocumentId = String(formData.get("nfseDocumentId") || "").trim();
     const issueCharge = formData.get("issueCharge") === "true";
+    const dispatchSettings = await loadBillingDispatchSettings(profile.company_id);
     if (!nfseDocumentId) return redirectWith(request, "invalid");
     if (
       process.env.NFSE_ENV === "production"
@@ -144,7 +147,7 @@ export async function POST(request: NextRequest) {
     ) {
       return redirectWithMessage(request, "rejected", "Confirme explicitamente a emissao real em producao.");
     }
-    if (issueCharge) {
+    if (issueCharge && !dispatchSettings.importFromInter) {
       const { data: canIssueCharge } = await supabase.rpc("app_has_permission", {
         permission_module: "financeiro.cobrancas",
         permission_action: "emitir"
@@ -376,66 +379,74 @@ export async function POST(request: NextRequest) {
         .eq("company_id", profile.company_id);
 
       try {
-        const generated = await generateAndAttachDanfsePdf(document.id, profile.id);
-        const recipient = client.fiscal_email || "";
-        const attachments = [{
-          filename: generated.fileName,
-          content: generated.content,
-          contentType: "application/pdf"
-        }];
-        let chargeId: string | null = null;
-
-        if (issueCharge) {
-          chargeId = await ensureContractCharge({
-            supabase,
-            companyId: profile.company_id,
-            actorId: profile.id,
-            contractId: contract?.id || document.id,
-            clientId: document.client_id,
-            description: emissionEntry.description,
-            amount: Number(document.service_amount),
-            dueDay: Number(contract?.due_day || 10)
-          }, {
-            entryId: authorizedEntry.id,
-            competence: document.competence,
-            dueDate: authorizedEntry.due_date
-          });
-          if (!chargeId) throw new Error("Nao foi possivel preparar o boleto do Banco Inter.");
-
-          const chargeResult = await processInterCharge(profile.company_id, chargeId, profile.id);
-          if (!chargeResult.ok) throw new Error(chargeResult.message || "Banco Inter recusou a emissao do boleto.");
-
-          const boletoPdf = await getInterChargePdfWithRetry(profile.company_id, chargeId, profile.id);
-          attachments.push({
-            filename: `boleto-${document.competence}.pdf`,
-            content: boletoPdf,
+        if (dispatchSettings.importFromInter) {
+          const delivery = dispatchSettings.automaticSend
+            ? await sendImportedNfseDocuments(profile.company_id, document.id, profile.id)
+            : { message: "Envio aguardando confirmacao no painel de boletos importados." };
+          responseMessage = `NFS-e autorizada. ${delivery.message}`;
+        } else {
+          const generated = await generateAndAttachDanfsePdf(document.id, profile.id);
+          const recipient = client.fiscal_email || "";
+          const attachments = [{
+            filename: generated.fileName,
+            content: generated.content,
             contentType: "application/pdf"
-          });
-        }
+          }];
+          let chargeId: string | null = null;
 
-        const subject = `${result.externalId ? `NFS-e ${result.externalId}` : "Documento NFS-e"}${issueCharge ? " e boleto" : ""} - Mundo Livre tecnologia`;
-        const emailResult = await sendFiscalDocumentEmail({
-          companyId: profile.company_id,
-          to: recipient,
-          subject,
-          html: `
-            <p>Ola, ${client.legal_name}.</p>
-            <p>Segue em anexo o DANFSe${issueCharge ? " e o boleto do Banco Inter" : ""} referente${issueCharge ? "s" : ""} a competencia ${document.competence}.</p>
-            <p>Atenciosamente,<br/>Mundo Livre tecnologia</p>
-          `,
-          attachments
-        });
-        await logFiscalEmail({
-          companyId: profile.company_id,
-          recipient: recipient || "-",
-          subject,
-          result: emailResult,
-          metadata: { nfseDocumentId: document.id, boletoChargeId: chargeId, automatic: true, combined: issueCharge }
-        });
-        if (!emailResult.ok) throw new Error(emailResult.error || "Nao foi possivel enviar o e-mail fiscal.");
-        responseMessage = issueCharge
-          ? "NFS-e e boleto emitidos e enviados ao e-mail fiscal do cliente."
-          : "NFS-e autorizada e enviada ao e-mail fiscal do cliente.";
+          if (issueCharge) {
+            chargeId = await ensureContractCharge({
+              supabase,
+              companyId: profile.company_id,
+              actorId: profile.id,
+              contractId: contract?.id || document.id,
+              clientId: document.client_id,
+              description: emissionEntry.description,
+              amount: Number(document.service_amount),
+              dueDay: Number(contract?.due_day || 10)
+            }, {
+              entryId: authorizedEntry.id,
+              competence: document.competence,
+              dueDate: authorizedEntry.due_date
+            });
+            if (!chargeId) throw new Error("Nao foi possivel preparar o boleto do Banco Inter.");
+
+            const chargeResult = await processInterCharge(profile.company_id, chargeId, profile.id);
+            if (!chargeResult.ok) throw new Error(chargeResult.message || "Banco Inter recusou a emissao do boleto.");
+
+            const boletoPdf = await getInterChargePdfWithRetry(profile.company_id, chargeId, profile.id);
+            attachments.push({
+              filename: `boleto-${document.competence}.pdf`,
+              content: boletoPdf,
+              contentType: "application/pdf"
+            });
+          }
+
+          const subject = `${result.externalId ? `NFS-e ${result.externalId}` : "Documento NFS-e"}${issueCharge ? " e boleto" : ""} - Mundo Livre tecnologia`;
+          const emailResult = await sendFiscalDocumentEmail({
+            companyId: profile.company_id,
+            clientId: document.client_id,
+            to: recipient,
+            subject,
+            html: `
+              <p>Ola, ${client.legal_name}.</p>
+              <p>Segue em anexo o DANFSe${issueCharge ? " e o boleto do Banco Inter" : ""} referente${issueCharge ? "s" : ""} a competencia ${document.competence}.</p>
+              <p>Atenciosamente,<br/>Mundo Livre tecnologia</p>
+            `,
+            attachments
+          });
+          await logFiscalEmail({
+            companyId: profile.company_id,
+            recipient: recipient || "-",
+            subject,
+            result: emailResult,
+            metadata: { nfseDocumentId: document.id, boletoChargeId: chargeId, automatic: true, combined: issueCharge }
+          });
+          if (!emailResult.ok) throw new Error(emailResult.error || "Nao foi possivel enviar o e-mail fiscal.");
+          responseMessage = issueCharge
+            ? "NFS-e e boleto emitidos e enviados ao e-mail fiscal do cliente."
+            : "NFS-e autorizada e enviada ao e-mail fiscal do cliente.";
+        }
       } catch (postProcessError) {
         const postProcessMessage = postProcessError instanceof Error
           ? postProcessError.message
