@@ -7,6 +7,7 @@ export type Attachment = {
 export type EmailResult = {
   ok: boolean;
   provider: string;
+  subject?: string;
   messageId?: string;
   error?: string;
   uncertain?: boolean;

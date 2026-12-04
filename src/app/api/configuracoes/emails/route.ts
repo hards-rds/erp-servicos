@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireCompanyPermission, writeCompanyAudit } from "@/lib/auth/api-access";
 import { createServiceClient } from "@/lib/supabase/server";
 import { parseCopyEmails } from "@/lib/email/recipients";
+import { gmailForCompany } from "@/lib/email/gmail-transport";
+import { parseFiscalSubject, withFiscalSubject } from "@/lib/email/fiscal-subject";
 
 export const runtime = "nodejs";
 
@@ -25,26 +27,41 @@ export async function POST(request: NextRequest) {
   try { copyEmails = parseCopyEmails(read(formData, "copyEmails")); } catch {
     return NextResponse.redirect(new URL("/configuracoes/emails?status=invalid_copy_emails", request.url), 303);
   }
-  if (!["resend", "sendgrid", ""].includes(provider) || !emailFrom) {
+  if (!["resend", "sendgrid", "gmail", ""].includes(provider) || !emailFrom) {
     return NextResponse.redirect(new URL("/configuracoes/emails?status=invalid", request.url), 303);
   }
+  if (provider === "gmail" && gmailForCompany(profile.company_id)?.sender !== emailFrom.toLowerCase()) {
+    return NextResponse.redirect(new URL("/configuracoes/emails?status=gmail_invalid", request.url), 303);
+  }
+  const subjectField = formData.get("fiscalSubject");
+  let subject: string | undefined;
+  try {
+    if (subjectField !== null) {
+      if (typeof subjectField !== "string") throw new Error("Assunto invalido.");
+      subject = parseFiscalSubject(subjectField);
+    }
+  } catch {
+    return NextResponse.redirect(new URL("/configuracoes/emails?status=invalid_subject", request.url), 303);
+  }
 
+  const service = createServiceClient();
+  const { data: existing, error: lookupError } = await service
+    .from("email_settings")
+    .select("id,templates")
+    .eq("company_id", profile.company_id)
+    .maybeSingle();
+  if (lookupError) return NextResponse.redirect(new URL("/configuracoes/emails?status=error", request.url), 303);
   const payload = {
     company_id: profile.company_id,
     provider,
     email_from: emailFrom,
     reply_to: replyTo || null,
     copy_emails: copyEmails,
+    ...(subject !== undefined ? { templates: withFiscalSubject(existing?.templates, subject) } : {}),
     updated_at: new Date().toISOString()
   };
-  const service = createServiceClient();
-  const { data: existing } = await service
-    .from("email_settings")
-    .select("id")
-    .eq("company_id", profile.company_id)
-    .maybeSingle();
   const { error } = existing?.id
-    ? await service.from("email_settings").update(payload).eq("id", existing.id)
+    ? await service.from("email_settings").update(payload).eq("id", existing.id).eq("company_id", profile.company_id)
     : await service.from("email_settings").insert(payload);
 
   if (!error) await writeCompanyAudit({ companyId: profile.company_id, actorId: profile.id, entity: "email_settings", entityId: existing?.id || null, action: "configure", metadata: { provider, emailFrom } });

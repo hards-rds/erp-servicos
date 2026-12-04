@@ -2,6 +2,8 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { copyRecipients, parseCopyEmails } from "@/lib/email/recipients";
 
 import { sendWithResend, sendWithSendGrid, type Attachment, type EmailResult } from "@/lib/email/fiscal-transports";
+import { gmailForCompany, sendWithGmail } from "@/lib/email/gmail-transport";
+import { fiscalSubject } from "@/lib/email/fiscal-subject";
 
 function clean(value: unknown) { return String(value ?? "").trim(); }
 
@@ -18,7 +20,7 @@ export async function sendFiscalDocumentEmail(options: {
   const supabase = createServiceClient();
   const { data: settings, error: settingsError } = await supabase
     .from("email_settings")
-    .select("provider,email_from,reply_to,copy_emails")
+    .select("provider,email_from,reply_to,copy_emails,templates")
     .eq("company_id", options.companyId)
     .maybeSingle();
 
@@ -27,6 +29,8 @@ export async function sendFiscalDocumentEmail(options: {
   const replyTo = clean(settings?.reply_to || process.env.EMAIL_REPLY_TO);
   const apiKey = clean(process.env.EMAIL_API_KEY);
   if (settingsError) return { ok: false, provider, error: "Nao foi possivel carregar a configuracao de e-mail e as copias." };
+  const subject = fiscalSubject(settings?.templates, options.subject);
+  const message = { to: options.to, replyTo, subject, html: options.html, attachments: options.attachments };
   const { data: client, error: clientError } = options.clientId ? await supabase.from("clients")
     .select("billing_copy_emails").eq("id", options.clientId).eq("company_id", options.companyId).maybeSingle() : { data: null, error: null };
   if (clientError || (options.clientId && !client)) return { ok: false, provider, error: "Nao foi possivel conferir as copias do cliente." };
@@ -39,18 +43,27 @@ export async function sendFiscalDocumentEmail(options: {
   } catch (error) { return { ok: false, provider, error: error instanceof Error ? error.message : "Destinatarios invalidos." }; }
 
   if (!options.to) return { ok: false, provider: provider || "none", error: "Cliente sem email fiscal cadastrado." };
+
+  if (provider === "gmail") {
+    const credentials = gmailForCompany(options.companyId);
+    if (!credentials || settings?.provider !== "gmail" || from.toLowerCase() !== credentials.sender) {
+      return { ok: false, provider, error: "Configure o Gmail OAuth e o remetente autorizado para esta empresa." };
+    }
+    return { ...await sendWithGmail({ ...message, credentials, bcc: cc }), subject, cc };
+  }
+
   if (!provider || !from || !apiKey) {
     return { ok: false, provider: provider || "none", error: "Envio de email nao configurado." };
   }
 
   if (provider === "resend") {
-    return { ...await sendWithResend({ apiKey, from, replyTo, cc, idempotencyKey: options.idempotencyKey, to: options.to, subject: options.subject, html: options.html, attachments: options.attachments }), cc };
+    return { ...await sendWithResend({ ...message, apiKey, from, cc, idempotencyKey: options.idempotencyKey }), subject, cc };
   }
   if (provider === "sendgrid") {
-    return { ...await sendWithSendGrid({ apiKey, from, replyTo, cc, to: options.to, subject: options.subject, html: options.html, attachments: options.attachments }), cc };
+    return { ...await sendWithSendGrid({ ...message, apiKey, from, cc }), subject, cc };
   }
 
-  return { ok: false, provider, error: "Provedor de email nao suportado. Use resend ou sendgrid." };
+  return { ok: false, provider, error: "Provedor de email nao suportado." };
 }
 
 export async function logFiscalEmail(options: {
@@ -64,7 +77,7 @@ export async function logFiscalEmail(options: {
   await supabase.from("email_logs").insert({
     company_id: options.companyId,
     recipient: options.recipient,
-    subject: options.subject,
+    subject: options.result.subject ?? options.subject,
     status: options.result.ok ? "enviado" : options.result.uncertain ? "incerto" : "erro",
     provider_message_id: options.result.messageId || null,
     metadata: {
