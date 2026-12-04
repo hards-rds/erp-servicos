@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { generateAndAttachDanfsePdf } from "@/lib/fiscal/danfse";
 import { logFiscalEmail, sendFiscalDocumentEmail } from "@/lib/email/fiscal-email";
 import { resolveOfficialNfseNumber } from "@/lib/fiscal/nfse-xml";
+import { buildFiscalEmailPdfNames } from "@/lib/files/download-name";
 import { getStoredInterChargePdf } from "@/server/services/inter-charge-service";
 import { loadBillingDispatchSettings } from "@/server/services/inter-billing-settings";
 import { sendImportedNfseDocuments } from "@/server/services/inter-billing-delivery";
@@ -60,8 +61,9 @@ export async function POST(request: NextRequest) {
     const recipient = client?.fiscal_email || "";
     const generated = await generateAndAttachDanfsePdf(document.id, profile.id);
     const number = resolveOfficialNfseNumber(document.external_id, document.response_payload);
+    const pdfNames = buildFiscalEmailPdfNames({ clientName: client?.legal_name, nfseNumber: generated.number, competence: document.competence });
     const attachments = [{
-      filename: generated.fileName,
+      filename: pdfNames.danfse,
       content: generated.content,
       contentType: "application/pdf"
     }];
@@ -83,7 +85,7 @@ export async function POST(request: NextRequest) {
       if (!charge?.id) throw new Error("O boleto solicitado ainda nao esta disponivel para envio.");
       chargeId = charge.id;
       const boletoPdf = await getStoredInterChargePdf(document.company_id, charge.id, profile.id);
-      attachments.push({ filename: `boleto-${document.competence}.pdf`, content: boletoPdf, contentType: "application/pdf" });
+      attachments.push({ filename: pdfNames.boleto, content: boletoPdf, contentType: "application/pdf" });
     }
 
     const subject = `${number ? `NFS-e ${number}` : "Documento NFS-e"}${includeCharge ? " e boleto" : ""} - Mundo Livre tecnologia`;

@@ -3,6 +3,7 @@ import { requireCompanyPermission, writeCompanyAudit } from "@/lib/auth/api-acce
 import { mergeNfseFiscalData } from "@/lib/integrations/nfse-national";
 import { loadRuntimeCertificate } from "@/lib/certificates/runtime-certificate";
 import { generateAndAttachDanfsePdf } from "@/lib/fiscal/danfse";
+import { buildFiscalEmailPdfNames } from "@/lib/files/download-name";
 import { logFiscalEmail, sendFiscalDocumentEmail } from "@/lib/email/fiscal-email";
 import { dueDateForCompetence } from "@/lib/dates/competence";
 import { lookupCnpjRegistration, registrationChangesClientName } from "@/lib/integrations/brasil-api";
@@ -406,8 +407,9 @@ export async function POST(request: NextRequest) {
         } else {
           const generated = await generateAndAttachDanfsePdf(document.id, profile.id);
           const recipient = client.fiscal_email || "";
+          const pdfNames = buildFiscalEmailPdfNames({ clientName: client.legal_name, nfseNumber: generated.number, competence: document.competence });
           const attachments = [{
-            filename: generated.fileName,
+            filename: pdfNames.danfse,
             content: generated.content,
             contentType: "application/pdf"
           }];
@@ -435,7 +437,7 @@ export async function POST(request: NextRequest) {
 
             const boletoPdf = await getInterChargePdfWithRetry(profile.company_id, chargeId, profile.id);
             attachments.push({
-              filename: `boleto-${document.competence}.pdf`,
+              filename: pdfNames.boleto,
               content: boletoPdf,
               contentType: "application/pdf"
             });

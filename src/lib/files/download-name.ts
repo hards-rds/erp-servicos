@@ -24,6 +24,21 @@ export function buildDanfseDownloadFileName(clientName: string | null | undefine
   return `${client}-NFSe-${number}.pdf`;
 }
 
+export function buildFiscalEmailPdfNames(input: {
+  clientName: string | null | undefined;
+  nfseNumber: string;
+  competence: string;
+}) {
+  const client = cleanFileNamePart(asciiFileName(input.clientName || ""), "Cliente", 80);
+  const number = cleanFileNamePart(asciiFileName(input.nfseNumber), "sem-numero", 40);
+  const competence = /^\d{4}-(0[1-9]|1[0-2])$/.test(input.competence) ? input.competence : "sem-competencia";
+  const reference = `NFSe-${number}-${competence}.pdf`;
+  return {
+    danfse: `${client}-${reference}`,
+    boleto: `${client}-Boleto-${reference}`
+  };
+}
+
 export function buildAttachmentContentDisposition(fileName: string) {
   const fallback = asciiFileName(fileName) || "documento.pdf";
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;

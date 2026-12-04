@@ -10,7 +10,8 @@ import {
 import { buildGovernmentDanfsePdf } from "../src/lib/pdf/government-danfse.ts";
 import {
   buildAttachmentContentDisposition,
-  buildDanfseDownloadFileName
+  buildDanfseDownloadFileName,
+  buildFiscalEmailPdfNames
 } from "../src/lib/files/download-name.ts";
 
 const accessKey = "12345678901234567890123456789012345678901234567890";
@@ -51,6 +52,24 @@ test("nomeia o download do DANFSe com o cliente e o numero oficial", () => {
     buildAttachmentContentDisposition("Ótica-São-José-NFSe-123.pdf"),
     "attachment; filename=\"Otica-Sao-Jose-NFSe-123.pdf\"; filename*=UTF-8''%C3%93tica-S%C3%A3o-Jos%C3%A9-NFSe-123.pdf"
   );
+});
+
+test("nomeia nota e boleto no e-mail com cliente, numero da nota e competencia", () => {
+  const input = { clientName: "\u00d3tica S\u00e3o Jos\u00e9 / Ltda.", nfseNumber: "315", competence: "2026-12" };
+  const names = buildFiscalEmailPdfNames(input);
+  assert.deepEqual(names, {
+    danfse: "Otica-Sao-Jose-Ltda-NFSe-315-2026-12.pdf",
+    boleto: "Otica-Sao-Jose-Ltda-Boleto-NFSe-315-2026-12.pdf"
+  });
+  assert.notEqual(buildFiscalEmailPdfNames({ ...input, nfseNumber: "316" }).boleto, names.boleto);
+});
+
+test("nomes de anexos nao incluem caminhos ou quebras de linha e aceitam dados ausentes", () => {
+  const names = buildFiscalEmailPdfNames({ clientName: '../"Cliente"\r\n', nfseNumber: "315/2026", competence: "../2026-12" });
+  assert.equal(names.danfse, "Cliente-NFSe-315-2026-sem-competencia.pdf");
+  assert.match(names.boleto, /^[a-zA-Z0-9._-]+\.pdf$/);
+  assert.equal(buildFiscalEmailPdfNames({ clientName: null, nfseNumber: "", competence: "2026-12" }).danfse,
+    "Cliente-NFSe-sem-numero-2026-12.pdf");
 });
 
 test("empacota as fontes padrao do PDFKit nas rotas que geram DANFSe", () => {

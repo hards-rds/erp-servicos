@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/server";
 import { generateAndAttachDanfsePdf } from "@/lib/fiscal/danfse";
+import { buildFiscalEmailPdfNames } from "@/lib/files/download-name";
 import { getInterCharge, parseInterListedCharge } from "@/lib/integrations/inter-client";
 import { loadActiveInterCredentials } from "@/lib/integrations/inter-credentials";
 import { getStoredInterChargePdf } from "@/server/services/inter-charge-service";
@@ -139,11 +140,12 @@ export async function sendImportedNfseDocuments(companyId: string, documentId: s
     if (claimError || !claimed) throw new Error("Reserva de envio indisponivel.");
     sending = true;
     const subject = `NFS-e e boleto - ${document.competence} - Mundo Livre tecnologia`;
+    const pdfNames = buildFiscalEmailPdfNames({ clientName: client.legal_name, nfseNumber: generated.number, competence: document.competence });
     const result = await sendFiscalDocumentEmail({ companyId, clientId: document.client_id, to: client.fiscal_email,
       idempotencyKey: `fiscal-delivery-${deliveryId}-${claimToken}`, subject,
       html: `<p>Ola, ${escapeEmailHtml(client.legal_name)}.</p><p>Seguem a nota fiscal e o boleto da competencia ${escapeEmailHtml(document.competence)}.</p><p>Atenciosamente,<br/>Mundo Livre tecnologia</p>`,
-      attachments: [{ filename: generated.fileName, content: generated.content, contentType: "application/pdf" },
-        { filename: `boleto-${document.competence}.pdf`, content: boleto, contentType: "application/pdf" }] });
+      attachments: [{ filename: pdfNames.danfse, content: generated.content, contentType: "application/pdf" },
+        { filename: pdfNames.boleto, content: boleto, contentType: "application/pdf" }] });
     const status = result.ok ? "enviado" : result.uncertain || previousWasUncertain ? "incerto" : "erro";
     const { error: savedError } = await db.from("fiscal_deliveries").update({ status, copy_emails: result.cc || [],
       ...(result.ok ? { sent_at: new Date().toISOString(), provider_message_id: result.messageId || null } : {}),
