@@ -59,6 +59,9 @@ test("empacota as fontes padrao do PDFKit nas rotas que geram DANFSe", () => {
   for (const route of ["danfse", "emitir", "enviar-email"]) {
     assert.match(config, new RegExp(`/api/fiscal/nfse/${route}`));
   }
+  for (const route of ["/api/billing/inter/recorrentes", "/api/billing/inter/import", "/api/cron/recorrencias"]) {
+    assert.ok(config.includes(`"${route}": ["./node_modules/pdfkit/js/data/*.afm"]`));
+  }
   assert.match(config, /node_modules\/pdfkit\/js\/data\/\*\.afm/);
 });
 
