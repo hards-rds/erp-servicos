@@ -1,7 +1,7 @@
 import { createServiceClient } from "@/lib/supabase/server";
 import { fetchAllReportRows } from "@/lib/reports/fetch-all";
 import { competenceDateRange } from "@/lib/dates/competence";
-import { matchInterBilling, type ImportEntry, type ImportNote, type ImportLink } from "@/domains/billing/inter-recurring";
+import { matchInterBilling, matchInterBillingForNote, type ImportEntry, type ImportNote, type ImportLink } from "@/domains/billing/inter-recurring";
 import { importStoredInterCharge, listStoredInterCharges } from "@/server/services/inter-charge-service";
 import { loadBillingDispatchSettings } from "@/server/services/inter-billing-settings";
 import { sendImportedNfseDocuments, type DeliveryResult } from "@/server/services/inter-billing-delivery";
@@ -32,6 +32,25 @@ export async function previewInterRecurring(companyId: string, competence: strin
     .select("id,external_id,financial_entry_id,status").eq("company_id", companyId).neq("status", "cancelada").order("id").range(from, to));
   const links: ImportLink[] = rawLinks.map((link) => ({ id: link.id, externalId: link.external_id, entryId: link.financial_entry_id, status: link.status }));
   return matchInterBilling(charges, entries, notes, links, competence);
+}
+
+export async function deliverInterRecurringOnAuthorization(input: {
+  companyId: string; competence: string; documentId: string; entryId: string; actorId: string;
+}): Promise<DeliveryResult> {
+  const { data: linked, error } = await createServiceClient().from("boleto_charges")
+    .select("id").eq("company_id", input.companyId).eq("financial_entry_id", input.entryId)
+    .not("external_id", "is", null).neq("status", "cancelada").limit(1);
+  if (error) throw new Error("Nao foi possivel conferir se a entrada ja possui boleto.");
+
+  if (!linked?.length) {
+    const pair = matchInterBillingForNote(await previewInterRecurring(input.companyId, input.competence), input.entryId, input.documentId);
+    if (!pair) {
+      return { status: "pendente", message: "Aguardando um boleto do Inter com o mesmo CPF/CNPJ, valor e vencimento, sem conflito. Nenhum e-mail foi enviado." };
+    }
+    await importStoredInterCharge({ companyId: input.companyId, entryId: input.entryId, externalId: pair.externalId, actorId: input.actorId });
+  }
+
+  return sendImportedNfseDocuments(input.companyId, input.documentId, input.actorId, { automatic: true });
 }
 
 export async function importInterRecurringItem(input: {
@@ -66,7 +85,7 @@ export async function syncEnabledInterBilling(competence: string) {
           await importStoredInterCharge({ companyId: setting.company_id, entryId: item.entryId, externalId: item.externalId });
           summary.imported += 1;
           if (item.documentId && setting.automatic_send) {
-            const result = await sendImportedNfseDocuments(setting.company_id, item.documentId, null, true);
+            const result = await sendImportedNfseDocuments(setting.company_id, item.documentId, null, { automatic: true, retry: true });
             if (result.alreadySent) summary.skipped += 1;
             else if (result.status === "enviado") summary.sent += 1;
             else if (result.status === "erro" || result.status === "incerto") summary.errors += 1;

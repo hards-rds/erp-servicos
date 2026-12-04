@@ -12,10 +12,11 @@ import { ensureContractCharge } from "@/server/services/contract-recurring-flow"
 import { getStoredInterChargePdf, processInterCharge } from "@/server/services/inter-charge-service";
 import { tenantHasFeature } from "@/server/services/saas-plan-service";
 import { loadBillingDispatchSettings } from "@/server/services/inter-billing-settings";
-import { sendImportedNfseDocuments } from "@/server/services/inter-billing-delivery";
+import { deliverInterRecurringOnAuthorization } from "@/server/services/inter-recurring-import";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
+export const maxDuration = 120;
 
 function redirectWith(request: NextRequest, status: string) {
   if (request.headers.get("accept")?.includes("application/json")) {
@@ -27,7 +28,7 @@ function redirectWith(request: NextRequest, status: string) {
 function redirectWithMessage(request: NextRequest, status: string, message: string) {
   if (request.headers.get("accept")?.includes("application/json")) {
     return NextResponse.json({ status, message }, {
-      status: ["processed", "queued", "already_authorized"].includes(status) ? 200 : status === "in_progress" ? 409 : 422
+      status: ["processed", "processed_pending_delivery", "queued", "already_authorized"].includes(status) ? 200 : status === "in_progress" ? 409 : 422
     });
   }
   const target = new URL("/fiscal/emissao-nfse", request.url);
@@ -137,8 +138,9 @@ export async function POST(request: NextRequest) {
 
     const formData = await request.formData();
     const nfseDocumentId = String(formData.get("nfseDocumentId") || "").trim();
-    const issueCharge = formData.get("issueCharge") === "true";
     const dispatchSettings = await loadBillingDispatchSettings(profile.company_id);
+    const issueCharge = !dispatchSettings.importFromInter && formData.get("issueCharge") === "true";
+    const automaticInterDelivery = dispatchSettings.importFromInter && dispatchSettings.automaticSend;
     if (!nfseDocumentId) return redirectWith(request, "invalid");
     if (
       process.env.NFSE_ENV === "production"
@@ -147,7 +149,7 @@ export async function POST(request: NextRequest) {
     ) {
       return redirectWithMessage(request, "rejected", "Confirme explicitamente a emissao real em producao.");
     }
-    if (issueCharge && !dispatchSettings.importFromInter) {
+    if (issueCharge) {
       const { data: canIssueCharge } = await supabase.rpc("app_has_permission", {
         permission_module: "financeiro.cobrancas",
         permission_action: "emitir"
@@ -330,7 +332,10 @@ export async function POST(request: NextRequest) {
         protocol: result.protocol || null,
         external_id: result.externalId || null,
         rejection_message: result.ok ? null : result.message,
-        request_payload: { ...requestPayload, ...(result.requestPayload || {}), issueChargeRequested: issueCharge },
+        request_payload: {
+          ...requestPayload, ...(result.requestPayload || {}), issueChargeRequested: issueCharge,
+          automaticInterDelivery: result.status === "autorizada" && automaticInterDelivery
+        },
         response_payload: result.responsePayload || { message: result.message, provider: result.provider },
         updated_at: new Date().toISOString()
       })
@@ -346,6 +351,7 @@ export async function POST(request: NextRequest) {
     });
 
     let responseMessage = result.message;
+    let deliveryPending = false;
     if (result.ok && result.status === "autorizada") {
       const authorizedEntry = await ensureAuthorizedFinancialEntry({
         supabase,
@@ -380,10 +386,23 @@ export async function POST(request: NextRequest) {
 
       try {
         if (dispatchSettings.importFromInter) {
-          const delivery = dispatchSettings.automaticSend
-            ? await sendImportedNfseDocuments(profile.company_id, document.id, profile.id)
-            : { message: "Envio aguardando confirmacao no painel de boletos importados." };
+          const delivery = automaticInterDelivery && await tenantHasFeature(profile.tenant_id, "api_integrations")
+            ? await deliverInterRecurringOnAuthorization({
+              companyId: profile.company_id, competence: document.competence, documentId: document.id,
+              entryId: authorizedEntry.id, actorId: profile.id
+            })
+            : { status: "pendente", message: "Envio aguardando confirmacao no painel de boletos importados." };
+          deliveryPending = delivery.status !== "enviado";
           responseMessage = `NFS-e autorizada. ${delivery.message}`;
+          if (deliveryPending && automaticInterDelivery) {
+            await supabase.from("nfse_events").insert({
+              nfse_document_id: document.id,
+              status: "pos_emissao_pendente",
+              message: delivery.message,
+              payload: { automaticInterDelivery, deliveryStatus: delivery.status },
+              created_by: profile.id
+            });
+          }
         } else {
           const generated = await generateAndAttachDanfsePdf(document.id, profile.id);
           const recipient = client.fiscal_email || "";
@@ -448,10 +467,11 @@ export async function POST(request: NextRequest) {
             : "NFS-e autorizada e enviada ao e-mail fiscal do cliente.";
         }
       } catch (postProcessError) {
+        deliveryPending = dispatchSettings.importFromInter;
         const postProcessMessage = postProcessError instanceof Error
           ? postProcessError.message
           : "Nao foi possivel concluir o envio automatico.";
-        responseMessage = issueCharge
+        responseMessage = issueCharge || dispatchSettings.importFromInter
           ? `NFS-e autorizada, mas o boleto ou o e-mail ficou pendente: ${postProcessMessage}`
           : `NFS-e autorizada, mas o e-mail ficou pendente: ${postProcessMessage}`;
         await supabase.from("nfse_events").insert({
@@ -475,7 +495,7 @@ export async function POST(request: NextRequest) {
 
     return redirectWithMessage(
       request,
-      result.status === "autorizada" ? "processed" : result.ok ? "queued" : "rejected",
+      result.status === "autorizada" ? (deliveryPending ? "processed_pending_delivery" : "processed") : result.ok ? "queued" : "rejected",
       responseMessage
     );
   } catch (error) {

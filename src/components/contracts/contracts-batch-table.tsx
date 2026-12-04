@@ -15,8 +15,9 @@ export type ContractRow = {
     | { legal_name: string; document: string; address: Record<string, unknown> | null }[] | null;
 };
 
-export function ContractsBatchTable({ contracts, competence, canEmit, realProduction, interActive }: {
+export function ContractsBatchTable({ contracts, competence, canEmit, realProduction, interActive, importFromInter, automaticInterDelivery }: {
   contracts: ContractRow[]; competence: string; canEmit: boolean; realProduction: boolean; interActive: boolean;
+  importFromInter: boolean; automaticInterDelivery: boolean;
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [processing, setProcessing] = useState(false);
@@ -44,14 +45,18 @@ export function ContractsBatchTable({ contracts, competence, canEmit, realProduc
     const selected = [...selectedIds];
     const total = contracts.filter((contract) => selected.includes(contract.id))
       .reduce((sum, contract) => sum + Number(contract.recurring_amount), 0);
-    if (!window.confirm(`${realProduction ? "Confirmar emissao REAL" : "Confirmar validacao"} de ${selected.length} NFS-e(s) para ${formatCompetence(competence)}?\nValor dos contratos: ${total.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}${issueCharge ? "\nEmitir tambem boletos e enviar os dois PDFs ao e-mail fiscal." : ""}`)) return;
+    const generateCharge = issueCharge && !importFromInter;
+    const dispatch = realProduction && automaticInterDelivery
+      ? "\nNota e boleto existente no Inter serao enviados juntos se o vinculo for confirmado."
+      : generateCharge ? "\nEmitir tambem boletos e enviar os dois PDFs ao e-mail fiscal." : "";
+    if (!window.confirm(`${realProduction ? "Confirmar emissao REAL" : "Confirmar validacao"} de ${selected.length} NFS-e(s) para ${formatCompetence(competence)}?\nValor dos contratos: ${total.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}${dispatch}`)) return;
     running.current = true;
     setProcessing(true);
     setProgress(0);
     setResults({});
     try {
       for (let index = 0; index < selected.length; index += 1) {
-        const result = await processContractNfse({ contractId: selected[index], competence, realProduction, issueCharge });
+        const result = await processContractNfse({ contractId: selected[index], competence, realProduction, issueCharge: generateCharge });
         setResults((current) => ({ ...current, [selected[index]]: result }));
         setProgress(index + 1);
       }
@@ -66,7 +71,8 @@ export function ContractsBatchTable({ contracts, competence, canEmit, realProduc
     <div className="table-panel-heading">
       <h2>Contratos <span className="muted">({contracts.length})</span></h2>
       <div className="batch-toolbar">
-        {realProduction && interActive ? <label className="checkbox-row">
+        {realProduction && automaticInterDelivery ? <span className="muted">Nota + boleto existente do Inter</span> : null}
+        {realProduction && interActive && !importFromInter ? <label className="checkbox-row">
           <input type="checkbox" checked={issueCharge} disabled={processing} onChange={(event) => setIssueCharge(event.target.checked)} />
           <span>Emitir boletos e enviar por e-mail</span>
         </label> : null}
@@ -104,7 +110,8 @@ export function ContractsBatchTable({ contracts, competence, canEmit, realProduc
           <td>{[contract.auto_generate_financial ? "Financeiro" : "", contract.auto_issue_nfse ? "NFS-e" : "", contract.auto_generate_charge ? "Boleto" : ""].filter(Boolean).join(" · ") || "Manual"}</td>
           <td><RowActionsMenu label={`Acoes do contrato de ${name}`}>
             <a className="ghost-button button-link compact-button" href={`/cadastros/contratos/${contract.id}/editar`}>Editar</a>
-            {[{ action: "generate_financial", label: "Gerar financeiro" }, { action: "issue_nfse", label: "Emitir NFS-e" }, { action: "issue_charge", label: "Emitir boleto" }].map((item) => <form action="/api/cadastros/contratos" method="post" key={item.action}>
+            {[{ action: "generate_financial", label: "Gerar financeiro" }, { action: "issue_nfse", label: "Emitir NFS-e" }, { action: "issue_charge", label: "Emitir boleto" }]
+              .filter((item) => !importFromInter || item.action !== "issue_charge").map((item) => <form action="/api/cadastros/contratos" method="post" key={item.action}>
               <input type="hidden" name="action" value={item.action} /><input type="hidden" name="contractId" value={contract.id} />
               <input type="hidden" name="competence" value={competence} />
               <button className="ghost-button compact-button" type="submit" disabled={processing || !selectable || (item.action === "issue_charge" && !interActive)}>{item.label}</button>

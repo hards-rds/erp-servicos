@@ -31,9 +31,10 @@ type EmissaoNfsePageProps = {
   searchParams?: Promise<{ status?: string; message?: string; documentId?: string; competence?: string }>;
 };
 
-const statusMessages: Record<string, { kind: "success" | "error"; text: string }> = {
+const statusMessages: Record<string, { kind: "success" | "error" | "warning"; text: string }> = {
   queued: { kind: "success", text: "NFS-e adicionada a fila. O financeiro sera gerado somente depois da autorizacao." },
   processed: { kind: "success", text: "NFS-e autorizada e vinculada ao financeiro." },
+  processed_pending_delivery: { kind: "warning", text: "NFS-e autorizada. O envio com boleto esta pendente." },
   already_authorized: { kind: "success", text: "NFS-e ja autorizada; nenhuma nova nota foi emitida." },
   in_progress: { kind: "error", text: "Documento cancelado ou em processamento. Confira o status fiscal." },
   rejected: { kind: "error", text: "NFS-e rejeitada na validacao fiscal. Confira os dados e a mensagem da SEFIN." },
@@ -49,6 +50,7 @@ const statusMessages: Record<string, { kind: "success" | "error"; text: string }
   profile_error: { kind: "error", text: "Seu usuario ainda nao esta vinculado a uma empresa." },
   error: { kind: "error", text: "Nao foi possivel processar a NFS-e agora." },
   batch_submitted: { kind: "success", text: "Lote de NFS-e processado. Confira os status individuais." },
+  batch_pending: { kind: "warning", text: "Lote processado com pendencias. Confira os status individuais." },
   registration_updated: { kind: "error", text: "A razao social do tomador foi atualizada pelo CNPJ. Confira e confirme novamente a emissao." }
 };
 
@@ -119,6 +121,11 @@ export default async function EmissaoNfsePage({ searchParams }: EmissaoNfsePageP
       .limit(100)
     : { data: [] };
   const allDocuments = (documents || []) as NfseRow[];
+  const { data: billingSettings } = profile?.company_id
+    ? await supabase.from("billing_dispatch_settings").select("import_inter_recurring,automatic_send").eq("company_id", profile.company_id).maybeSingle()
+    : { data: null };
+  const importFromInter = billingSettings?.import_inter_recurring === true;
+  const automaticInterDelivery = importFromInter && billingSettings?.automatic_send === true;
   const queueDocuments = allDocuments.filter((document) => canReview(document.status));
   const issuedDocuments = allDocuments.filter((document) => ["autorizada", "cancelada"].includes(document.status));
   const selected = params?.documentId
@@ -138,7 +145,7 @@ export default async function EmissaoNfsePage({ searchParams }: EmissaoNfsePageP
       />
       <CompetenceFilter value={competence} pathname="/fiscal/emissao-nfse" />
       {message ? (
-        <div className={message.kind === "success" ? "form-success" : "form-error"}>
+        <div className={message.kind === "success" ? "form-success" : message.kind === "warning" ? "form-warning" : "form-error"}>
           {params?.message || message.text}
         </div>
       ) : null}
@@ -173,7 +180,7 @@ export default async function EmissaoNfsePage({ searchParams }: EmissaoNfsePageP
             </div>
             {selected.rejection_message ? <div className="form-error">{selected.rejection_message}</div> : null}
             <div className="table-actions">
-              {canEmit && canReview(selected.status) ? <NfseProcessForm documentId={selected.id} realProduction={realProduction} /> : null}
+              {canEmit && canReview(selected.status) ? <NfseProcessForm documentId={selected.id} realProduction={realProduction} importFromInter={importFromInter} automaticInterDelivery={automaticInterDelivery} /> : null}
               <a className="ghost-button compact-button button-link" href={`/fiscal/emissao-nfse?competence=${competence}`}>Fechar conferencia</a>
             </div>
           </section>
@@ -194,6 +201,9 @@ export default async function EmissaoNfsePage({ searchParams }: EmissaoNfsePageP
         canEdit={Boolean(canEdit)}
         canEmit={Boolean(canEmit)}
         realProduction={realProduction}
+        competence={competence}
+        importFromInter={importFromInter}
+        automaticInterDelivery={automaticInterDelivery}
       />
 
       <section className="table-panel">

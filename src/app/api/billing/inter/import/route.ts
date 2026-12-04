@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     if ((await loadBillingDispatchSettings(access.profile.company_id)).automaticSend) {
       const { data: notes } = await access.supabase.from("nfse_documents").select("id")
         .eq("company_id", access.profile.company_id).eq("financial_entry_id", entryId).eq("status", "autorizada");
-      if (notes?.length === 1) await sendImportedNfseDocuments(access.profile.company_id, notes[0].id, access.profile.id);
+      if (notes?.length === 1) await sendImportedNfseDocuments(access.profile.company_id, notes[0].id, access.profile.id, { automatic: true });
     }
     await writeCompanyAudit({
       companyId: access.profile.company_id,

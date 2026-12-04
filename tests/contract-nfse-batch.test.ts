@@ -80,3 +80,14 @@ test("perda de resposta apos envio nao dispara repeticao automatica", async () =
   assert.equal(result.status, "pending");
   assert.equal(result.documentId, "uncertain");
 });
+
+test("nota autorizada sem boleto confirmado aparece como envio pendente", async () => {
+  let count = 0;
+  const result = await processContractNfse({ ...input, issueCharge: false }, async (_url, options) => {
+    if (++count === 1) return json({ documentId: "authorized", nfseStatus: "enfileirada" });
+    assert.equal((options?.body as FormData).get("issueCharge"), null);
+    return json({ status: "processed_pending_delivery", message: "NFS-e autorizada. Aguardando boleto do Inter." });
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(result.documentId, "authorized");
+});

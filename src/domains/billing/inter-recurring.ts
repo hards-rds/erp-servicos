@@ -55,3 +55,8 @@ export function matchInterBilling(charges: ImportCharge[], entries: ImportEntry[
           : !entry.fiscalEmail ? "Cliente sem e-mail fiscal cadastrado." : "Pronto para vincular e enviar." };
   });
 }
+
+export function matchInterBillingForNote(matches: InterBillingMatch[], entryId: string, documentId: string) {
+  const candidates = matches.filter((item) => item.canImport && item.entryId === entryId && item.documentId === documentId);
+  return candidates.length === 1 ? candidates[0] : null;
+}

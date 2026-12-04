@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
       .select("id").eq("company_id", document.company_id).eq("financial_entry_id", document.financial_entry_id)
       .eq("request_payload->>source", "inter_import").neq("status", "cancelada").limit(1) : { data: [] };
     if (document.status === "autorizada" && (settings.importFromInter || imported?.length)) {
-      const delivery = await sendImportedNfseDocuments(document.company_id, document.id, profile.id, true);
+      const delivery = await sendImportedNfseDocuments(document.company_id, document.id, profile.id, { retry: true });
       return redirectWith(request, delivery.status === "enviado" ? "email_sent" : "email_error", delivery.message);
     }
 

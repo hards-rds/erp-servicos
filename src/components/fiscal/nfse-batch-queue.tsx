@@ -26,12 +26,18 @@ export function NfseBatchQueue({
   documents,
   canEdit,
   canEmit,
-  realProduction
+  realProduction,
+  competence,
+  importFromInter,
+  automaticInterDelivery
 }: {
   documents: NfseBatchQueueDocument[];
   canEdit: boolean;
   canEmit: boolean;
   realProduction: boolean;
+  competence: string;
+  importFromInter: boolean;
+  automaticInterDelivery: boolean;
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [processing, setProcessing] = useState(false);
@@ -54,28 +60,37 @@ export function NfseBatchQueue({
 
   async function emitSelected() {
     if (!selectedIds.length || processing || !canEmit) return;
+    const generateCharges = issueCharges && !importFromInter;
     const confirmation = realProduction
-      ? `Confirmar a emissao real de ${selectedIds.length} NFS-e(s) em producao${issueCharges ? ", com boleto do Banco Inter" : ""}?`
+      ? `Confirmar a emissao real de ${selectedIds.length} NFS-e(s) em producao${generateCharges ? ", com boleto do Banco Inter" : ""}?`
+        + (automaticInterDelivery ? "\nNota e boleto existente no Inter serao enviados juntos se o vinculo for confirmado." : "")
       : `Validar ${selectedIds.length} NFS-e(s) selecionada(s)?`;
     if (!window.confirm(confirmation)) return;
 
     setProcessing(true);
     setProgress(0);
     let failed = 0;
+    let pendingDelivery = 0;
+    let firstPendingMessage = "";
 
     for (let index = 0; index < selectedIds.length; index += 1) {
       const formData = new FormData();
       formData.set("nfseDocumentId", selectedIds[index]);
       if (realProduction) formData.set("productionConfirmed", "true");
-      if (realProduction && issueCharges) formData.set("issueCharge", "true");
+      if (realProduction && generateCharges) formData.set("issueCharge", "true");
 
       try {
         const response = await fetch("/api/fiscal/nfse/emitir", {
           method: "POST",
           body: formData,
-          redirect: "manual"
+          headers: { Accept: "application/json" }
         });
-        if (response.status >= 400) failed += 1;
+        const result = await response.json();
+        if (!response.ok) failed += 1;
+        else if (result.status === "processed_pending_delivery") {
+          pendingDelivery += 1;
+          firstPendingMessage ||= result.message || "";
+        }
       } catch {
         failed += 1;
       }
@@ -83,10 +98,10 @@ export function NfseBatchQueue({
     }
 
     const succeeded = selectedIds.length - failed;
-    const message = failed
-      ? `Lote concluido: ${succeeded} processada(s) e ${failed} com falha de comunicacao.`
-      : `Lote enviado: ${succeeded} nota(s) processada(s). Confira os status individuais.`;
-    window.location.assign(`/fiscal/emissao-nfse?status=batch_submitted&message=${encodeURIComponent(message)}`);
+    const message = `Lote concluido: ${succeeded} nota(s) processada(s), ${failed} com falha e ${pendingDelivery} com envio pendente.`
+      + (pendingDelivery === 1 && firstPendingMessage ? ` ${firstPendingMessage}` : "");
+    const query = new URLSearchParams({ competence, status: failed || pendingDelivery ? "batch_pending" : "batch_submitted", message });
+    window.location.assign(`/fiscal/emissao-nfse?${query}`);
   }
 
   return (
@@ -97,7 +112,8 @@ export function NfseBatchQueue({
           <p>Selecione uma ou mais notas para validar e emitir em sequencia.</p>
         </div>
         <div className="batch-toolbar">
-          {realProduction ? (
+          {realProduction && automaticInterDelivery ? <span className="muted">Nota + boleto existente do Inter</span> : null}
+          {realProduction && !importFromInter ? (
             <label className="checkbox-row">
               <input
                 type="checkbox"

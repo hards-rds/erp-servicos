@@ -69,7 +69,7 @@ export default async function ContratosPage({ searchParams }: ContratosPageProps
   }
 
   const service = createServiceClient();
-  const [contracts, { data: interCredential }, { data: canEmit }] = profile?.company_id
+  const [contracts, { data: interCredential }, { data: canEmit }, { data: billingSettings }] = profile?.company_id
     ? await Promise.all([
       fetchAllReportRows<ContractRow>((from, to) => supabase
         .from("contracts")
@@ -83,9 +83,10 @@ export default async function ContratosPage({ searchParams }: ContratosPageProps
         .eq("provider", "banco_inter")
         .eq("active", true)
         .maybeSingle(),
-      supabase.rpc("app_has_permission", { permission_module: "fiscal.nfse", permission_action: "emitir" })
+      supabase.rpc("app_has_permission", { permission_module: "fiscal.nfse", permission_action: "emitir" }),
+      supabase.from("billing_dispatch_settings").select("import_inter_recurring,automatic_send").eq("company_id", profile.company_id).maybeSingle()
     ])
-    : [[], { data: null }, { data: false }];
+    : [[], { data: null }, { data: false }, { data: null }];
   const allContracts = ((contracts || []) as ContractRow[]).sort((left, right) =>
     getClientName(left).localeCompare(getClientName(right), "pt-BR", { sensitivity: "base", numeric: true })
   );
@@ -106,7 +107,9 @@ export default async function ContratosPage({ searchParams }: ContratosPageProps
       {message ? (
         <div className={message.kind === "success" ? "form-success" : "form-error"}>{message.text}</div>
       ) : null}
-      <ContractsBatchTable key={competence} contracts={allContracts} competence={competence} canEmit={Boolean(canEmit)} realProduction={realProduction} interActive={Boolean(interCredential)} />
+      <ContractsBatchTable key={competence} contracts={allContracts} competence={competence} canEmit={Boolean(canEmit)} realProduction={realProduction}
+        interActive={Boolean(interCredential)} importFromInter={billingSettings?.import_inter_recurring === true}
+        automaticInterDelivery={billingSettings?.import_inter_recurring === true && billingSettings.automatic_send === true} />
     </>
   );
 }

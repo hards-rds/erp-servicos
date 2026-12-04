@@ -8,11 +8,18 @@ import { sendImportedNfseDocuments } from "@/server/services/inter-billing-deliv
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
+const manualDelivery = {
+  documentId: z.string().uuid(),
+  deliveryId: z.string().uuid(),
+  updatedAt: z.string().datetime({ offset: true }),
+  confirmed: z.literal(true)
+};
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("preview"), competence: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }),
   z.object({ action: z.literal("history"), competence: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }),
   z.object({ action: z.literal("process"), competence: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), externalId: z.string().uuid(), entryId: z.string().uuid(), send: z.boolean() }),
-  z.object({ action: z.literal("retry"), documentId: z.string().uuid() }),
+  z.object({ action: z.literal("retry"), ...manualDelivery }),
+  z.object({ action: z.literal("resend"), ...manualDelivery }),
   z.object({ action: z.literal("configure"), enabled: z.boolean(), automaticSend: z.boolean() })
 ]);
 
@@ -24,7 +31,8 @@ export async function POST(request: NextRequest) {
   const access = await requireCompanyPermission({ module: "financeiro.cobrancas", action });
   if (!access.ok) return NextResponse.json({ message: "Acesso negado." }, { status: access.reason === "unauthorized" ? 401 : 403 });
   if (!(await tenantHasFeature(access.profile.tenant_id, "api_integrations"))) return NextResponse.json({ message: "Plano sem integracao bancaria." }, { status: 403 });
-  const wantsSend = input.action === "retry" || (input.action === "process" && input.send) || (input.action === "configure" && input.automaticSend);
+  const manual = input.action === "retry" || input.action === "resend";
+  const wantsSend = manual || (input.action === "process" && input.send) || (input.action === "configure" && input.automaticSend);
   if (wantsSend) {
     const { data: canSend } = await access.supabase.rpc("app_has_permission", { permission_module: "fiscal.notas", permission_action: "emitir" });
     if (canSend !== true) return NextResponse.json({ message: "Sem permissao para enviar documentos fiscais." }, { status: 403 });
@@ -47,8 +55,10 @@ export async function POST(request: NextRequest) {
       await writeCompanyAudit({ companyId, actorId, entity: "billing_dispatch_settings", action: "configure", metadata: { enabled: input.enabled, automaticSend: input.automaticSend } });
       return NextResponse.json({ message: "Modo de cobranca atualizado." });
     }
-    const result = input.action === "retry"
-      ? await sendImportedNfseDocuments(companyId, input.documentId, actorId, true)
+    const result = manual
+      ? await sendImportedNfseDocuments(companyId, input.documentId, actorId, {
+        manual: { action: input.action, deliveryId: input.deliveryId, updatedAt: input.updatedAt }
+      })
       : await importInterRecurringItem({ ...input, companyId, actorId });
     return NextResponse.json(result);
   } catch (error) {

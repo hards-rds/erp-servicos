@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { matchInterBilling, type ImportCharge, type ImportEntry, type ImportNote } from "../src/domains/billing/inter-recurring.ts";
+import { matchInterBilling, matchInterBillingForNote, type ImportCharge, type ImportEntry, type ImportNote } from "../src/domains/billing/inter-recurring.ts";
 import { parseCopyEmails, copyRecipients, escapeEmailHtml } from "../src/lib/email/recipients.ts";
 
 const charge: ImportCharge = { externalId: "bank-1", payerName: "Cliente", payerDocument: "04329643000215", dueDate: "2026-12-10", amount: 1500, situation: "A_RECEBER" };
@@ -38,6 +38,29 @@ test("respeita vinculo previamente conferido sem escolher outro contrato com os 
   const [result] = matchInterBilling([charge], [entry, { ...entry, id: "another-contract-entry" }], [note],
     [{ id: "confirmed-link", entryId: entry.id, externalId: charge.externalId, status: "emitida" }], "2026-12");
   assert.equal(result.canImport, true); assert.equal(result.entryId, entry.id); assert.equal(result.documentId, note.id);
+});
+
+test("na autorizacao seleciona somente o boleto inequivoco da nota emitida", () => {
+  const branch = { ...entry, id: "branch-entry", clientId: "branch-client", document: "04329643000134" };
+  const branchNote = { ...note, id: "branch-note", entryId: branch.id, clientId: branch.clientId };
+  const branchCharge = { ...charge, externalId: "branch-bank", payerDocument: "04329643000134" };
+  const candidates = match([branchCharge, charge], [branch, entry], [branchNote, note]);
+  assert.equal(matchInterBillingForNote(candidates, entry.id, note.id)?.externalId, charge.externalId);
+  assert.equal(matchInterBillingForNote(candidates, entry.id, branchNote.id), null);
+  const duplicate = { ...charge, externalId: "duplicate-bank" };
+  assert.equal(matchInterBillingForNote(match([charge, duplicate]), entry.id, note.id), null);
+  assert.equal(matchInterBillingForNote(match([charge], [entry], [note, { ...note, id: "other-note" }]), entry.id, note.id), null);
+});
+
+test("modo Inter nao cai no envio avulso e automatizacao nao reenvia o historico", () => {
+  const emission = readFileSync("src/app/api/fiscal/nfse/emitir/route.ts", "utf8");
+  const delivery = readFileSync("src/server/services/inter-billing-delivery.ts", "utf8");
+  const importer = readFileSync("src/server/services/inter-recurring-import.ts", "utf8");
+  assert.match(emission, /issueCharge = !dispatchSettings\.importFromInter/);
+  assert.match(emission, /automaticInterDelivery: result\.status === "autorizada" && automaticInterDelivery/);
+  assert.match(emission, /if \(dispatchSettings\.importFromInter\) \{[\s\S]*deliverInterRecurringOnAuthorization[\s\S]*\} else \{\s*const generated/);
+  assert.match(delivery, /if \(options\.automatic\) \{[\s\S]*automaticInterDelivery !== true[\s\S]*prior\?\.status === "incerto"[\s\S]*prior\?\.status === "enviado"/);
+  assert.match(importer, /sendImportedNfseDocuments\(setting\.company_id, item\.documentId, null, \{ automatic: true, retry: true \}\)/);
 });
 
 test("bloqueia boletos pagos, cancelados, desconhecidos e vinculos conflitantes", () => {
@@ -85,6 +108,16 @@ test("banco impede vinculos entre tenants, dois boletos ativos e duas reservas d
     assert.equal((await db.query("update fiscal_deliveries set status='enviando' where id=$1 and claim_token=gen_random_uuid() and status='preparando' returning id", [first.id])).rows.length, 0);
     assert.equal((await db.query("update fiscal_deliveries set status='enviando' where id=$1 and claim_token=$2 and status='preparando' returning id", [first.id, first.claim_token])).rows.length, 1);
     assert.equal((await db.query("update fiscal_deliveries set status='enviando' where id=$1 and claim_token=$2 and status='preparando' returning id", [first.id, first.claim_token])).rows.length, 0);
+    const version = "2026-12-04T14:22:00Z";
+    await db.query("update fiscal_deliveries set status='enviado', sent_at=$2, updated_at=$2 where id=$1", [first.id, version]);
+    const resend = () => db.query<{ preserved: boolean; claim_token: string }>(
+      "update fiscal_deliveries set status='preparando', claim_token=gen_random_uuid(), updated_at=now() where id=$1 and status='enviado' and updated_at=$2 returning sent_at=$2 as preserved, claim_token",
+      [first.id, version]
+    );
+    const reissued = (await resend()).rows[0];
+    assert.equal(reissued.preserved, true);
+    assert.notEqual(reissued.claim_token, first.claim_token);
+    assert.equal((await resend()).rows.length, 0);
     await db.exec(`set app.company='${c2}'; set role authenticated;`);
     assert.equal((await db.query("select * from fiscal_deliveries")).rows.length, 0);
     await assert.rejects(db.exec("insert into billing_dispatch_settings(company_id) values (gen_random_uuid())"), /permission denied/);
