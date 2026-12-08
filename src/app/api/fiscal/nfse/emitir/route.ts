@@ -470,7 +470,7 @@ export async function POST(request: NextRequest) {
           nfse_document_id: document.id,
           status: "pos_emissao_pendente",
           message: postProcessMessage,
-          payload: { automatic: true, issueChargeRequested: issueCharge },
+          payload: { automatic: true, issueChargeRequested: issueCharge, automaticInterDelivery },
           created_by: profile.id
         });
       }

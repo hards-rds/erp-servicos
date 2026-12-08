@@ -1607,23 +1607,36 @@ summary:focus-visible {
 }
 
 .fiscal-delivery-table {
-  --table-actions-width: 168px;
+  --table-actions-width: 188px;
+  min-width: 0;
+  table-layout: fixed;
 }
 
 .fiscal-delivery-table .delivery-client-cell {
-  width: 25%;
-  min-width: 190px;
+  width: 34%;
+}
+
+.fiscal-delivery-table :is(th, td, .badge) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
+.fiscal-delivery-table .delivery-note-cell {
+  width: 11%;
+}
+
 .fiscal-delivery-table .delivery-action-cell {
   width: var(--table-actions-width);
-  min-width: var(--table-actions-width);
+}
+
+.fiscal-history-row-actions,
+.fiscal-history-segment {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .fiscal-delivery-table .delivery-action-button {
-  width: 100%;
   min-height: 36px;
   padding: 6px 8px;
   font-size: 12px;
@@ -1633,6 +1646,104 @@ summary:focus-visible {
 
 .fiscal-delivery-table .delivery-action-button svg {
   flex: none;
+}
+
+.fiscal-history-heading {
+  flex-wrap: wrap;
+}
+
+.fiscal-history-filters {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fiscal-history-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 250px);
+  color: var(--muted);
+}
+
+.fiscal-history-search input {
+  min-width: 0;
+}
+
+.fiscal-history-search svg {
+  flex: none;
+}
+
+.fiscal-history-segment button[aria-pressed="true"] {
+  background: var(--panel-2);
+  border-color: var(--line-strong);
+  font-weight: 700;
+}
+
+.fiscal-history-dialog {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(440px, 100vw);
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+}
+
+.fiscal-history-dialog :is(strong, dd) {
+  overflow-wrap: anywhere;
+}
+
+.fiscal-history-details {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 10px 12px;
+  margin: 0;
+}
+
+.fiscal-history-details dt {
+  color: var(--muted);
+}
+
+.fiscal-history-details dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.inter-manual-link summary {
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.inter-manual-link[open] summary {
+  margin-bottom: 16px;
+}
+
+.delivery-mobile-note {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .fiscal-delivery-table {
+    --table-actions-width: 68px;
+  }
+
+  .fiscal-delivery-table .delivery-client-cell {
+    width: 52%;
+  }
+
+  .fiscal-delivery-table :is(.delivery-note-cell, .delivery-attempt-cell, .delivery-action-button) {
+    display: none;
+  }
+
+  .delivery-mobile-note {
+    display: block;
+  }
+
+  .fiscal-history-dialog.action-dialog {
+    width: min(440px, 100vw);
+    max-height: none;
+  }
 }
 
 .table-scroll-top {

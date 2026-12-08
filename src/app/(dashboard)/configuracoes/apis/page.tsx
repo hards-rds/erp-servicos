@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/layout/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { InterBillingSettings } from "@/components/finance/inter-billing-settings";
 
 type ApisPageProps = { searchParams?: Promise<{ status?: string }> };
 
@@ -64,6 +65,12 @@ export default async function ApisPage({ searchParams }: ApisPageProps) {
   const production = allCredentials.find((item) => item.environment === "production");
   const message = params?.status ? messages[params.status] : null;
   const isMaster = Boolean(profile?.active && ["master", "system_admin"].includes(profile.role));
+  const [dispatch, canConfigure, canSend] = profile?.active && profile.company_id ? await Promise.all([
+    supabase.from("billing_dispatch_settings").select("import_inter_recurring,automatic_send")
+      .eq("company_id", profile.company_id).maybeSingle(),
+    supabase.rpc("app_has_permission", { permission_module: "financeiro.cobrancas", permission_action: "editar" }),
+    supabase.rpc("app_has_permission", { permission_module: "fiscal.notas", permission_action: "emitir" })
+  ]) : [];
 
   return (
     <>
@@ -83,6 +90,11 @@ export default async function ApisPage({ searchParams }: ApisPageProps) {
           <a className="ghost-button button-link" href="/configuracoes/apis/planetchat">Abrir configuracao</a>
         </div>
       </section>
+      {dispatch && !dispatch.error ? <InterBillingSettings
+        key={profile?.company_id}
+        enabled={dispatch.data?.import_inter_recurring === true} automaticSend={dispatch.data?.automatic_send === true}
+        canConfigure={canConfigure?.data === true} canSend={canSend?.data === true}
+      /> : null}
       <section className="table-panel">
         <h2>Ambientes configurados</h2>
         <div className="table-wrap">

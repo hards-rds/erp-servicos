@@ -97,15 +97,16 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
     : { data: null };
   const service = createServiceClient();
   const { data: dispatchSettings, error: dispatchError } = profile?.company_id ? await supabase.from("billing_dispatch_settings")
-    .select("import_inter_recurring,automatic_send").eq("company_id", profile.company_id).maybeSingle() : { data: null, error: null };
-  const { deliveries, error: historyError } = profile?.company_id && !dispatchError
-    ? await listFiscalDeliveryHistory(supabase, profile.company_id, competence)
-    : { deliveries: [], error: null };
+    .select("import_inter_recurring").eq("company_id", profile.company_id).maybeSingle() : { data: null, error: null };
   const permissions: Record<string, boolean> = {};
-  for (const [key, module, action] of [["configure", "financeiro.cobrancas", "editar"], ["import", "financeiro.cobrancas", "criar"], ["send", "fiscal.notas", "emitir"]]) {
+  for (const [key, module, action] of [["viewCharges", "financeiro.cobrancas", "visualizar"], ["viewNotes", "fiscal.notas", "visualizar"], ["import", "financeiro.cobrancas", "criar"], ["send", "fiscal.notas", "emitir"]]) {
     const { data } = await supabase.rpc("app_has_permission", { permission_module: module, permission_action: action });
     permissions[key] = data === true;
   }
+  const canViewHistory = permissions.viewCharges || permissions.viewNotes;
+  const { deliveries, error: historyError } = profile?.company_id && canViewHistory && !dispatchError
+    ? await listFiscalDeliveryHistory(supabase, profile.company_id, competence)
+    : { deliveries: [], error: null };
   const [{ data: charges }, { data: entries }, { data: interCredential }] = profile?.company_id
     ? await Promise.all([
       supabase.from("boleto_charges")
@@ -150,17 +151,15 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
       />
       <CompetenceFilter value={competence} pathname="/financeiro/boletos-cobrancas" />
       {dispatchError ? <div className="form-error">Aplique a migracao de faturamento para habilitar a importacao recorrente e o acompanhamento de envios.</div> : <InterRecurringPanel
-        key={competence} competence={competence} enabled={dispatchSettings?.import_inter_recurring === true} automaticSend={dispatchSettings?.automatic_send === true}
-        canConfigure={permissions.configure} canImport={permissions.import} canSend={permissions.send} deliveries={deliveries} historyUnavailable={Boolean(historyError)}
+        key={`${profile?.company_id}-${competence}`} competence={competence} enabled={dispatchSettings?.import_inter_recurring === true}
+        canConsult={permissions.viewCharges && Boolean(interCredential)} canViewHistory={canViewHistory}
+        canImport={permissions.import} canSend={permissions.send} deliveries={deliveries} historyUnavailable={Boolean(historyError)}
       />}
       {message ? <div className={message.kind === "success" ? "form-success" : "form-error"}>{message.text}</div> : null}
       {!interCredential ? <div className="form-error">Banco Inter inativo. Integracao disponivel em Configuracoes / APIs.</div> : null}
-      <section className="table-panel">
+      <details className="table-panel inter-manual-link" open={params?.inter === "1" || undefined}>
+        <summary>Vinculo manual de boletos</summary>
         <div className="table-panel-heading">
-          <div>
-            <h2>Sincronizacao inicial</h2>
-            <span className="muted">Consulte os boletos ja emitidos no Inter e confirme o vinculo com uma entrada financeira.</span>
-          </div>
           <form method="get">
             <input type="hidden" name="competence" value={competence} />
             <input type="hidden" name="inter" value="1" />
@@ -205,7 +204,7 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
             </div>
           </>
         ) : <p className="muted">A consulta nao emite, altera ou cancela boletos.</p>}
-      </section>
+      </details>
       <section className="table-panel">
         <h2>Cobrancas</h2>
         <div className="table-wrap">

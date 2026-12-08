@@ -29,7 +29,9 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ message: "Parametros invalidos." }, { status: 400 });
   const input = parsed.data;
   const action = ["preview", "history"].includes(input.action) ? "visualizar" : input.action === "configure" ? "editar" : "criar";
-  const access = await requireCompanyPermission({ module: "financeiro.cobrancas", action });
+  const billingAccess = await requireCompanyPermission({ module: "financeiro.cobrancas", action });
+  const access = input.action === "history" && !billingAccess.ok && billingAccess.reason === "forbidden"
+    ? await requireCompanyPermission({ module: "fiscal.notas", action: "visualizar" }) : billingAccess;
   if (!access.ok) return NextResponse.json({ message: "Acesso negado." }, { status: access.reason === "unauthorized" ? 401 : 403 });
   if (!(await tenantHasFeature(access.profile.tenant_id, "api_integrations"))) return NextResponse.json({ message: "Plano sem integracao bancaria." }, { status: 403 });
   const manual = input.action === "retry" || input.action === "resend";
@@ -42,8 +44,7 @@ export async function POST(request: NextRequest) {
   try {
     if (input.action === "history") {
       const { deliveries, error } = await listFiscalDeliveryHistory(access.supabase, companyId, input.competence);
-      if (error) throw new Error("Nao foi possivel atualizar o acompanhamento.");
-      return NextResponse.json({ deliveries });
+      return NextResponse.json({ deliveries, partial: Boolean(error) });
     }
     if (input.action === "preview") return NextResponse.json({ matches: await previewInterRecurring(companyId, input.competence) });
     if (input.action === "configure") {
