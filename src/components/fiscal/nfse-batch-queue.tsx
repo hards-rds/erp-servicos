@@ -121,7 +121,7 @@ export function NfseBatchQueue({
                 disabled={processing}
                 onChange={(event) => setIssueCharges(event.target.checked)}
               />
-              <span>Emitir boletos e enviar os dois PDFs por e-mail</span>
+              <span>Emitir boletos e enviar com o DANFSe e o XML</span>
             </label>
           ) : null}
           <span>{selectedIds.length} selecionada(s)</span>

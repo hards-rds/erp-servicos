@@ -47,5 +47,5 @@ export async function generateAndAttachDanfsePdf(documentId: string, actorId?: s
     })
     .eq("id", document.id);
 
-  return { fileId, content: pdf, number };
+  return { fileId, content: pdf, number, authorizedXml };
 }

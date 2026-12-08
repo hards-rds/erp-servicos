@@ -4,7 +4,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { generateAndAttachDanfsePdf } from "@/lib/fiscal/danfse";
 import { logFiscalEmail, sendFiscalDocumentEmail } from "@/lib/email/fiscal-email";
 import { resolveOfficialNfseNumber } from "@/lib/fiscal/nfse-xml";
-import { buildFiscalEmailPdfNames } from "@/lib/files/download-name";
+import { buildFiscalEmailAttachments } from "@/lib/email/fiscal-attachments";
 import { getStoredInterChargePdf } from "@/server/services/inter-charge-service";
 import { loadBillingDispatchSettings } from "@/server/services/inter-billing-settings";
 import { sendImportedNfseDocuments } from "@/server/services/inter-billing-delivery";
@@ -61,12 +61,7 @@ export async function POST(request: NextRequest) {
     const recipient = client?.fiscal_email || "";
     const generated = await generateAndAttachDanfsePdf(document.id, profile.id);
     const number = resolveOfficialNfseNumber(document.external_id, document.response_payload);
-    const pdfNames = buildFiscalEmailPdfNames({ clientName: client?.legal_name, nfseNumber: generated.number, competence: document.competence });
-    const attachments = [{
-      filename: pdfNames.danfse,
-      content: generated.content,
-      contentType: "application/pdf"
-    }];
+    let boletoPdf: Buffer | undefined;
     const includeCharge = document.status === "autorizada"
       && row(document.request_payload).issueChargeRequested === true
       && Boolean(document.financial_entry_id);
@@ -84,8 +79,7 @@ export async function POST(request: NextRequest) {
         .maybeSingle();
       if (!charge?.id) throw new Error("O boleto solicitado ainda nao esta disponivel para envio.");
       chargeId = charge.id;
-      const boletoPdf = await getStoredInterChargePdf(document.company_id, charge.id, profile.id);
-      attachments.push({ filename: pdfNames.boleto, content: boletoPdf, contentType: "application/pdf" });
+      boletoPdf = await getStoredInterChargePdf(document.company_id, charge.id, profile.id);
     }
 
     const subject = `${number ? `NFS-e ${number}` : "Documento NFS-e"}${includeCharge ? " e boleto" : ""} - Mundo Livre tecnologia`;
@@ -96,10 +90,11 @@ export async function POST(request: NextRequest) {
       subject,
       html: `
         <p>Ola, ${client?.legal_name || "cliente"}.</p>
-        <p>Segue em anexo o DANFSe${includeCharge ? " e o boleto do Banco Inter" : ""} referente${includeCharge ? "s" : ""} a competencia ${document.competence}.</p>
+        <p>Seguem em anexo o DANFSe${includeCharge ? ", o XML da NFS-e e o boleto do Banco Inter" : " e o XML da NFS-e"} referentes a competencia ${document.competence}.</p>
+        ${document.status === "cancelada" ? "<p>Esta nota foi cancelada. O XML anexo corresponde a autorizacao original.</p>" : ""}
         <p>Atenciosamente,<br/>Mundo Livre tecnologia</p>
       `,
-      attachments
+      attachments: buildFiscalEmailAttachments({ clientName: client?.legal_name, competence: document.competence, danfse: generated, boletoPdf })
     });
 
     await logFiscalEmail({
@@ -116,7 +111,7 @@ export async function POST(request: NextRequest) {
       request,
       result.ok ? "email_sent" : "email_error",
       result.ok
-        ? `${includeCharge ? "DANFSe e boleto enviados" : "DANFSe enviado"} para o email fiscal do cliente.`
+        ? `${includeCharge ? "DANFSe, XML e boleto" : "DANFSe e XML"} enviados para o email fiscal do cliente.`
         : (result.error || "Nao foi possivel enviar o email.")
     );
   } catch (error) {

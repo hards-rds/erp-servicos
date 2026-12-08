@@ -8,10 +8,11 @@ import {
   resolveOfficialNfseNumber
 } from "../src/lib/fiscal/nfse-xml.ts";
 import { buildGovernmentDanfsePdf } from "../src/lib/pdf/government-danfse.ts";
+import { buildFiscalEmailAttachments } from "../src/lib/email/fiscal-attachments.ts";
 import {
   buildAttachmentContentDisposition,
   buildDanfseDownloadFileName,
-  buildFiscalEmailPdfNames
+  buildFiscalEmailAttachmentNames
 } from "../src/lib/files/download-name.ts";
 
 const accessKey = "12345678901234567890123456789012345678901234567890";
@@ -54,21 +55,38 @@ test("nomeia o download do DANFSe com o cliente e o numero oficial", () => {
   );
 });
 
-test("nomeia nota e boleto no e-mail com cliente, numero da nota e competencia", () => {
+test("nomeia DANFSe, XML e boleto com cliente, numero da nota e competencia", () => {
   const input = { clientName: "\u00d3tica S\u00e3o Jos\u00e9 / Ltda.", nfseNumber: "315", competence: "2026-12" };
-  const names = buildFiscalEmailPdfNames(input);
+  const names = buildFiscalEmailAttachmentNames(input);
   assert.deepEqual(names, {
     danfse: "Otica-Sao-Jose-Ltda-NFSe-315-2026-12.pdf",
+    xml: "Otica-Sao-Jose-Ltda-NFSe-315-2026-12.xml",
     boleto: "Otica-Sao-Jose-Ltda-Boleto-NFSe-315-2026-12.pdf"
   });
-  assert.notEqual(buildFiscalEmailPdfNames({ ...input, nfseNumber: "316" }).boleto, names.boleto);
+  assert.notEqual(buildFiscalEmailAttachmentNames({ ...input, nfseNumber: "316" }).boleto, names.boleto);
+});
+
+test("anexa o XML autorizado sem reformatar junto ao DANFSe, com ou sem boleto", () => {
+  const payload = { retorno: { nfseXmlGZipB64: gzipSync(Buffer.from(authorizedXml)).toString("base64") } };
+  const input = { clientName: "Cliente", competence: "2026-12", danfse: {
+    number: "123", content: Buffer.from("%PDF-danfse"), authorizedXml: findAuthorizedNfseXml(payload)
+  } };
+  const attachments = buildFiscalEmailAttachments(input);
+  assert.deepEqual(attachments, [
+    { filename: "Cliente-NFSe-123-2026-12.pdf", content: input.danfse.content, contentType: "application/pdf" },
+    { filename: "Cliente-NFSe-123-2026-12.xml", content: Buffer.from(authorizedXml), contentType: "application/xml" }
+  ]);
+  const boletoPdf = Buffer.from("%PDF-boleto");
+  assert.deepEqual(buildFiscalEmailAttachments({ ...input, boletoPdf }), [
+    ...attachments, { filename: "Cliente-Boleto-NFSe-123-2026-12.pdf", content: boletoPdf, contentType: "application/pdf" }
+  ]);
 });
 
 test("nomes de anexos nao incluem caminhos ou quebras de linha e aceitam dados ausentes", () => {
-  const names = buildFiscalEmailPdfNames({ clientName: '../"Cliente"\r\n', nfseNumber: "315/2026", competence: "../2026-12" });
+  const names = buildFiscalEmailAttachmentNames({ clientName: '../"Cliente"\r\n', nfseNumber: "315/2026", competence: "../2026-12" });
   assert.equal(names.danfse, "Cliente-NFSe-315-2026-sem-competencia.pdf");
   assert.match(names.boleto, /^[a-zA-Z0-9._-]+\.pdf$/);
-  assert.equal(buildFiscalEmailPdfNames({ clientName: null, nfseNumber: "", competence: "2026-12" }).danfse,
+  assert.equal(buildFiscalEmailAttachmentNames({ clientName: null, nfseNumber: "", competence: "2026-12" }).danfse,
     "Cliente-NFSe-sem-numero-2026-12.pdf");
 });
 
@@ -117,26 +135,28 @@ test("fila fiscal permite selecionar e emitir varias notas", () => {
   assert.match(issuedComponent, /Atualizar PDF/);
 });
 
-test("emissao fiscal pode gerar boleto e enviar os dois documentos ao email fiscal", () => {
+test("emissao, envio manual e reenvio com boleto usam os mesmos anexos fiscais", () => {
   const form = readFileSync(new URL("../src/components/fiscal/nfse-process-form.tsx", import.meta.url), "utf8");
   const batch = readFileSync(new URL("../src/components/fiscal/nfse-batch-queue.tsx", import.meta.url), "utf8");
   const route = readFileSync(new URL("../src/app/api/fiscal/nfse/emitir/route.ts", import.meta.url), "utf8");
   const resendRoute = readFileSync(new URL("../src/app/api/fiscal/nfse/enviar-email/route.ts", import.meta.url), "utf8");
   const flow = readFileSync(new URL("../src/server/services/contract-recurring-flow.ts", import.meta.url), "utf8");
+  const interDelivery = readFileSync(new URL("../src/server/services/inter-billing-delivery.ts", import.meta.url), "utf8");
 
   assert.match(form, /name="issueCharge"/);
-  assert.match(form, /Deseja emitir o boleto do Banco Inter e enviar os dois PDFs ao e-mail fiscal/);
+  assert.match(form, /Incluir boleto do Banco Inter no e-mail fiscal com o DANFSe e o XML/);
   assert.match(batch, /formData\.set\("issueCharge", "true"\)/);
   assert.match(route, /permission_module: "financeiro\.cobrancas"/);
   assert.match(route, /tenantHasFeature\(profile\.tenant_id, "api_integrations"\)/);
   assert.match(route, /ensureContractCharge/);
   assert.match(route, /processInterCharge/);
   assert.match(route, /getInterChargePdfWithRetry/);
-  assert.match(route, /attachments\.push/);
+  for (const source of [route, resendRoute, interDelivery]) {
+    assert.match(source, /attachments: buildFiscalEmailAttachments\(\{[^}]*danfse: generated, boletoPdf/);
+  }
   assert.match(route, /if \(!emailResult\.ok\) throw/);
   assert.match(resendRoute, /issueChargeRequested === true/);
   assert.match(resendRoute, /getStoredInterChargePdf/);
-  assert.match(resendRoute, /DANFSe e boleto enviados/);
   assert.match(flow, /\.eq\("financial_entry_id", entry\.entryId\)/);
   assert.match(flow, /\.neq\("status", "cancelada"\)/);
 });

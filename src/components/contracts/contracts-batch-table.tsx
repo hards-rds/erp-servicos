@@ -47,8 +47,8 @@ export function ContractsBatchTable({ contracts, competence, canEmit, realProduc
       .reduce((sum, contract) => sum + Number(contract.recurring_amount), 0);
     const generateCharge = issueCharge && !importFromInter;
     const dispatch = realProduction && automaticInterDelivery
-      ? "\nNota e boleto existente no Inter serao enviados juntos se o vinculo for confirmado."
-      : generateCharge ? "\nEmitir tambem boletos e enviar os dois PDFs ao e-mail fiscal." : "";
+      ? "\nDANFSe, XML e boleto existente no Inter serao enviados juntos se o vinculo for confirmado."
+      : generateCharge ? "\nEmitir tambem boletos e enviar com o DANFSe e o XML ao e-mail fiscal." : "";
     if (!window.confirm(`${realProduction ? "Confirmar emissao REAL" : "Confirmar validacao"} de ${selected.length} NFS-e(s) para ${formatCompetence(competence)}?\nValor dos contratos: ${total.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}${dispatch}`)) return;
     running.current = true;
     setProcessing(true);

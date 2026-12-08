@@ -24,7 +24,7 @@ export function buildDanfseDownloadFileName(clientName: string | null | undefine
   return `${client}-NFSe-${number}.pdf`;
 }
 
-export function buildFiscalEmailPdfNames(input: {
+export function buildFiscalEmailAttachmentNames(input: {
   clientName: string | null | undefined;
   nfseNumber: string;
   competence: string;
@@ -32,10 +32,11 @@ export function buildFiscalEmailPdfNames(input: {
   const client = cleanFileNamePart(asciiFileName(input.clientName || ""), "Cliente", 80);
   const number = cleanFileNamePart(asciiFileName(input.nfseNumber), "sem-numero", 40);
   const competence = /^\d{4}-(0[1-9]|1[0-2])$/.test(input.competence) ? input.competence : "sem-competencia";
-  const reference = `NFSe-${number}-${competence}.pdf`;
+  const reference = `NFSe-${number}-${competence}`;
   return {
-    danfse: `${client}-${reference}`,
-    boleto: `${client}-Boleto-${reference}`
+    danfse: `${client}-${reference}.pdf`,
+    xml: `${client}-${reference}.xml`,
+    boleto: `${client}-Boleto-${reference}.pdf`
   };
 }
 

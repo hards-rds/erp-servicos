@@ -26,7 +26,7 @@ export function NfseProcessForm({ documentId, realProduction, importFromInter, a
       {realProduction && !importFromInter ? (
         <label className="checkbox-row">
           <input type="checkbox" name="issueCharge" value="true" />
-          <span>Deseja emitir o boleto do Banco Inter e enviar os dois PDFs ao e-mail fiscal?</span>
+          <span>Incluir boleto do Banco Inter no e-mail fiscal com o DANFSe e o XML</span>
         </label>
       ) : null}
       <button className="primary-button compact-button" type="submit">

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { gmailForCompany, sendWithGmail } from "../src/lib/email/gmail-transport.ts";
+import { buildFiscalEmailAttachments } from "../src/lib/email/fiscal-attachments.ts";
 
 const credentials = { sender: "financeiro@example.com", clientId: "test-client", clientSecret: "test-secret", refreshToken: "test-refresh" };
 const input = {
@@ -10,10 +11,9 @@ const input = {
   replyTo: "respostas@example.com",
   subject: "Nota e boleto",
   html: "<p>Documentos</p>",
-  attachments: [
-    { filename: "nota.pdf", content: Buffer.from("%PDF-nota"), contentType: "application/pdf" },
-    { filename: "boleto.pdf", content: Buffer.from("%PDF-boleto"), contentType: "application/pdf" }
-  ]
+  attachments: buildFiscalEmailAttachments({ clientName: "Cliente", competence: "2026-12", danfse: {
+    number: "123", content: Buffer.from("%PDF-nota"), authorizedXml: "<NFSe><infNFSe><nNFSe>123</nNFSe></infNFSe></NFSe>"
+  }, boletoPdf: Buffer.from("%PDF-boleto") })
 };
 
 const tokenResponse = () => Response.json({ access_token: "test-access" });
@@ -26,7 +26,7 @@ test("Gmail fica restrito a empresa autorizada e exige credenciais completas", (
   assert.equal(gmailForCompany("mundo-livre", { ...env, GMAIL_REFRESH_TOKEN: "" }), null);
 });
 
-test("Gmail usa OAuth e envia a mensagem MIME com dois PDFs e copia oculta", async () => {
+test("Gmail usa OAuth e envia a mensagem MIME com dois PDFs, XML e copia oculta", async () => {
   const calls: string[] = [];
   const result = await sendWithGmail(input, async (url, request) => {
     calls.push(String(url));
@@ -48,6 +48,7 @@ test("Gmail usa OAuth e envia a mensagem MIME com dois PDFs e copia oculta", asy
     assert.match(mime, /^Bcc: interno@example\.com\r$/m);
     assert.doesNotMatch(mime, /^Cc:/m);
     assert.match(mime, /^Reply-To: respostas@example\.com\r$/m);
+    assert.match(mime, /^Content-Type: application\/xml;/m);
     for (const attachment of input.attachments) {
       assert.ok(mime.includes(`filename=${attachment.filename}`));
       assert.ok(mime.includes(attachment.content.toString("base64")));

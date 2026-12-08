@@ -3,7 +3,7 @@ import { requireCompanyPermission, writeCompanyAudit } from "@/lib/auth/api-acce
 import { mergeNfseFiscalData } from "@/lib/integrations/nfse-national";
 import { loadRuntimeCertificate } from "@/lib/certificates/runtime-certificate";
 import { generateAndAttachDanfsePdf } from "@/lib/fiscal/danfse";
-import { buildFiscalEmailPdfNames } from "@/lib/files/download-name";
+import { buildFiscalEmailAttachments } from "@/lib/email/fiscal-attachments";
 import { logFiscalEmail, sendFiscalDocumentEmail } from "@/lib/email/fiscal-email";
 import { dueDateForCompetence } from "@/lib/dates/competence";
 import { lookupCnpjRegistration, registrationChangesClientName } from "@/lib/integrations/brasil-api";
@@ -407,12 +407,7 @@ export async function POST(request: NextRequest) {
         } else {
           const generated = await generateAndAttachDanfsePdf(document.id, profile.id);
           const recipient = client.fiscal_email || "";
-          const pdfNames = buildFiscalEmailPdfNames({ clientName: client.legal_name, nfseNumber: generated.number, competence: document.competence });
-          const attachments = [{
-            filename: pdfNames.danfse,
-            content: generated.content,
-            contentType: "application/pdf"
-          }];
+          let boletoPdf: Buffer | undefined;
           let chargeId: string | null = null;
 
           if (issueCharge) {
@@ -435,12 +430,7 @@ export async function POST(request: NextRequest) {
             const chargeResult = await processInterCharge(profile.company_id, chargeId, profile.id);
             if (!chargeResult.ok) throw new Error(chargeResult.message || "Banco Inter recusou a emissao do boleto.");
 
-            const boletoPdf = await getInterChargePdfWithRetry(profile.company_id, chargeId, profile.id);
-            attachments.push({
-              filename: pdfNames.boleto,
-              content: boletoPdf,
-              contentType: "application/pdf"
-            });
+            boletoPdf = await getInterChargePdfWithRetry(profile.company_id, chargeId, profile.id);
           }
 
           const subject = `${result.externalId ? `NFS-e ${result.externalId}` : "Documento NFS-e"}${issueCharge ? " e boleto" : ""} - Mundo Livre tecnologia`;
@@ -451,10 +441,10 @@ export async function POST(request: NextRequest) {
             subject,
             html: `
               <p>Ola, ${client.legal_name}.</p>
-              <p>Segue em anexo o DANFSe${issueCharge ? " e o boleto do Banco Inter" : ""} referente${issueCharge ? "s" : ""} a competencia ${document.competence}.</p>
+              <p>Seguem em anexo o DANFSe${issueCharge ? ", o XML da NFS-e e o boleto do Banco Inter" : " e o XML da NFS-e"} referentes a competencia ${document.competence}.</p>
               <p>Atenciosamente,<br/>Mundo Livre tecnologia</p>
             `,
-            attachments
+            attachments: buildFiscalEmailAttachments({ clientName: client.legal_name, competence: document.competence, danfse: generated, boletoPdf })
           });
           await logFiscalEmail({
             companyId: profile.company_id,
