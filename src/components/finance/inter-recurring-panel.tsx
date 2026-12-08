@@ -101,7 +101,6 @@ export function InterRecurringPanel({ competence, enabled, automaticSend, canCon
       </div>
       <div className="table-actions">
         <button className="primary-button compact-button" type="button" onClick={save} disabled={busy || !canConfigure}><Save size={16} aria-hidden="true" />Salvar modo de cobranca</button>
-        <a className="ghost-button button-link compact-button" href="/configuracoes/emails">E-mails de acompanhamento</a>
         <button className="ghost-button compact-button" type="button" onClick={scan} disabled={busy}><RefreshCw size={16} aria-hidden="true" />Consultar boletos do mes</button>
       </div>
       {message ? <div className="form-warning" role="status">{message}</div> : null}
@@ -124,7 +123,7 @@ export function InterRecurringPanel({ competence, enabled, automaticSend, canCon
       </tr>) : <tr><td colSpan={7}>Nenhum boleto encontrado no periodo.</td></tr>}</tbody></table></div>
     </section> : null}
     <section className="table-panel"><h2>Acompanhamento de envios</h2><div className="table-wrap"><table className="fiscal-delivery-table"><thead><tr>
-      <th className="delivery-client-cell">Cliente</th><th>Ultima tentativa</th><th>Destinatario</th><th>Copias</th><th>Status</th><th>Detalhe</th><th>Acoes</th>
+      <th className="delivery-client-cell">Cliente</th><th>Ultima tentativa</th><th>Destinatario</th><th>Copias</th><th>Status</th><th>Detalhe</th><th className="delivery-action-cell">Acoes</th>
     </tr></thead><tbody>{history.length ? history.map((delivery) => {
       const action = canSend && canImport ? fiscalDeliveryAction(delivery) : null;
       const actionLabel = action === "resend" ? "Reenviar nota e boleto" : "Tentar novamente";
@@ -138,8 +137,9 @@ export function InterRecurringPanel({ competence, enabled, automaticSend, canCon
         </td>
         <td>{delivery.recipient || "-"}</td><td>{delivery.copy_emails.join("; ") || "-"}</td>
         <td>{delivery.status}</td><td>{delivery.error_message || "-"}</td>
-        <td>{action ? <button className="icon-button" type="button" title={actionLabel} aria-label={`${actionLabel}: ${deliveryClient(delivery)}`} disabled={busy} onClick={() => repeatDelivery(delivery, action)}>
+        <td className="delivery-action-cell">{action ? <button className="ghost-button compact-button delivery-action-button" type="button" title={actionLabel} aria-label={`${actionLabel}: ${deliveryClient(delivery)}`} disabled={busy} onClick={() => repeatDelivery(delivery, action)}>
           {action === "resend" ? <Mail size={16} aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
+          <span>{action === "resend" ? "Reenviar" : "Tentar novamente"}</span>
         </button> : "-"}</td>
       </tr>;
     }) : <tr><td colSpan={7}>{historyUnavailable ? "Nao foi possivel carregar o acompanhamento." : "Nenhum envio registrado."}</td></tr>}</tbody></table></div></section>

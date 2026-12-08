@@ -1606,11 +1606,33 @@ summary:focus-visible {
   min-width: 0;
 }
 
+.fiscal-delivery-table {
+  --table-actions-width: 168px;
+}
+
 .fiscal-delivery-table .delivery-client-cell {
   width: 25%;
   min-width: 190px;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.fiscal-delivery-table .delivery-action-cell {
+  width: var(--table-actions-width);
+  min-width: var(--table-actions-width);
+}
+
+.fiscal-delivery-table .delivery-action-button {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.fiscal-delivery-table .delivery-action-button svg {
+  flex: none;
 }
 
 .table-scroll-top {
@@ -1690,7 +1712,7 @@ summary:focus-visible {
 
   .table-adaptive-fit.table-sticky-actions th:last-child,
   .table-adaptive-fit.table-sticky-actions td:last-child {
-    width: 68px;
+    width: var(--table-actions-width, 68px);
   }
 
   .table-adaptive-fit .number-cell,

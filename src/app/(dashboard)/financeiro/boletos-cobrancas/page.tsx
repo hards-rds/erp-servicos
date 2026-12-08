@@ -147,7 +147,6 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
         area="Financeiro / Boletos e Cobrancas"
         title="Boletos e cobrancas"
         description="Cobrancas Boleto com Pix, retorno bancario e baixa automatica pelo Banco Inter."
-        action={<a className="ghost-button button-link" href="/configuracoes/apis">Configurar Inter</a>}
       />
       <CompetenceFilter value={competence} pathname="/financeiro/boletos-cobrancas" />
       {dispatchError ? <div className="form-error">Aplique a migracao de faturamento para habilitar a importacao recorrente e o acompanhamento de envios.</div> : <InterRecurringPanel
@@ -155,7 +154,7 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
         canConfigure={permissions.configure} canImport={permissions.import} canSend={permissions.send} deliveries={deliveries} historyUnavailable={Boolean(historyError)}
       />}
       {message ? <div className={message.kind === "success" ? "form-success" : "form-error"}>{message.text}</div> : null}
-      {!interCredential ? <div className="form-error">Configure e ative o Banco Inter antes de emitir cobrancas.</div> : null}
+      {!interCredential ? <div className="form-error">Banco Inter inativo. Integracao disponivel em Configuracoes / APIs.</div> : null}
       <section className="table-panel">
         <div className="table-panel-heading">
           <div>

@@ -57,6 +57,16 @@ test("historico preserva registros sem cidade ou sem cliente visivel", () => {
   });
 });
 
+test("acoes do historico mostram texto com espaco proprio na tabela compacta", () => {
+  const panel = readFileSync("src/components/finance/inter-recurring-panel.tsx", "utf8");
+  const css = readFileSync("src/app/globals.css", "utf8");
+  assert.match(panel, /<th className="delivery-action-cell">Acoes<\/th>/);
+  assert.match(panel, /<span>\{action === "resend" \? "Reenviar" : "Tentar novamente"\}<\/span>/);
+  assert.match(css, /\.fiscal-delivery-table \{\s*--table-actions-width: 168px;/);
+  assert.match(css, /\.table-adaptive-fit\.table-sticky-actions td:last-child \{\s*width: var\(--table-actions-width, 68px\);/);
+  assert.match(css, /\.delivery-action-button \{[^}]*white-space: normal;/);
+});
+
 test("reenvio explicito e versionado, preserva historico e usa uma nova chave por reserva", () => {
   const route = readFileSync("src/app/api/billing/inter/recorrentes/route.ts", "utf8");
   const service = readFileSync("src/server/services/inter-billing-delivery.ts", "utf8");

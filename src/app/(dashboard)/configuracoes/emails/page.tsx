@@ -50,7 +50,7 @@ export default async function EmailsPage({ searchParams }: EmailsPageProps) {
       <PageHeader
         area="Configuracoes / E-mails"
         title="E-mails"
-        description="Remetentes, templates, destinatarios padrao e historico de envio."
+        description="Remetente, assunto fiscal e copias de acompanhamento."
       />
       {message ? (
         <div className={message.kind === "success" ? "form-success" : "form-error"}>
@@ -58,7 +58,7 @@ export default async function EmailsPage({ searchParams }: EmailsPageProps) {
         </div>
       ) : null}
       <section className="form-panel">
-        <h2>Configuracao</h2>
+        <h2>Parametros de envio</h2>
         <form className="form-stack" action="/api/configuracoes/emails" method="post">
           <label>
             Provedor
@@ -76,14 +76,17 @@ export default async function EmailsPage({ searchParams }: EmailsPageProps) {
             Responder para
             <input name="replyTo" defaultValue={settings?.reply_to || process.env.EMAIL_REPLY_TO || ""} placeholder="atendimento@empresa.com" />
           </label>
-          <label>
-            Assunto dos e-mails fiscais
-            <input name="fiscalSubject" defaultValue={fiscalSubject(settings?.templates)} maxLength={FISCAL_SUBJECT_MAX_LENGTH} placeholder="Assunto padrao" />
-          </label>
-          <label>
-            E-mails de acompanhamento
-            <textarea name="copyEmails" defaultValue={(settings?.copy_emails || []).join("; ")} placeholder="gestor@empresa.com; financeiro@empresa.com" />
-          </label>
+          <div className="form-stack" role="group" aria-labelledby="fiscal-email-settings-heading">
+            <h3 id="fiscal-email-settings-heading">Envio fiscal</h3>
+            <label>
+              Assunto dos e-mails fiscais
+              <input name="fiscalSubject" defaultValue={fiscalSubject(settings?.templates)} maxLength={FISCAL_SUBJECT_MAX_LENGTH} placeholder="Assunto padrao" />
+            </label>
+            <label>
+              E-mails de acompanhamento (copia oculta)
+              <textarea name="copyEmails" defaultValue={(settings?.copy_emails || []).join("; ")} placeholder="gestor@empresa.com; financeiro@empresa.com" />
+            </label>
+          </div>
           <button className="primary-button" type="submit">Salvar</button>
         </form>
       </section>
