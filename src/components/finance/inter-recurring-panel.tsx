@@ -3,16 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Mail, RefreshCw, Save, Download } from "lucide-react";
 import type { InterBillingMatch } from "@/domains/billing/inter-recurring";
-import { fiscalDeliveryAction, type FiscalDeliveryAction } from "@/domains/billing/fiscal-delivery";
+import { fiscalDeliveryAction, type FiscalDeliveryAction, type FiscalDeliveryRow } from "@/domains/billing/fiscal-delivery";
 import { formatBrazilianDocument } from "@/lib/client-identity";
 
-export type FiscalDeliveryRow = {
-  id: string; nfse_document_id: string; status: string; recipient: string | null; copy_emails: string[];
-  error_message: string | null; created_at: string; updated_at: string; sent_at: string | null;
-};
+function deliveryClient(delivery: FiscalDeliveryRow) {
+  return [delivery.clientName || "Cliente nao identificado", delivery.clientLocation].filter(Boolean).join(" - ");
+}
 
-export function InterRecurringPanel({ competence, enabled, automaticSend, canConfigure, canImport, canSend, deliveries }: {
-  competence: string; enabled: boolean; automaticSend: boolean; canConfigure: boolean; canImport: boolean; canSend: boolean; deliveries: FiscalDeliveryRow[];
+export function InterRecurringPanel({ competence, enabled, automaticSend, canConfigure, canImport, canSend, deliveries, historyUnavailable }: {
+  competence: string; enabled: boolean; automaticSend: boolean; canConfigure: boolean; canImport: boolean; canSend: boolean;
+  deliveries: FiscalDeliveryRow[]; historyUnavailable: boolean;
 }) {
   const [mode, setMode] = useState(enabled);
   const [automatic, setAutomatic] = useState(automaticSend);
@@ -81,7 +81,7 @@ export function InterRecurringPanel({ competence, enabled, automaticSend, canCon
     const confirmation = action === "resend"
       ? `Reenviar ${target}?\nConfira antes se o cliente ja recebeu a mensagem anterior. O reenvio gera um novo e-mail, nao um novo boleto.`
       : `Tentar enviar novamente ${target}?`;
-    if (!window.confirm(confirmation)) return;
+    if (!window.confirm(`Cliente: ${deliveryClient(delivery)}\n\n${confirmation}`)) return;
     await perform(async () => {
       const result = await api({ action, documentId: delivery.nfse_document_id, deliveryId: delivery.id, updatedAt: delivery.updated_at, confirmed: true });
       setMessage(result.message);
@@ -123,21 +123,25 @@ export function InterRecurringPanel({ competence, enabled, automaticSend, canCon
         <td>{item.fiscalEmail || "-"}</td><td>{results[item.externalId] || item.reason}</td>
       </tr>) : <tr><td colSpan={7}>Nenhum boleto encontrado no periodo.</td></tr>}</tbody></table></div>
     </section> : null}
-    <section className="table-panel"><h2>Acompanhamento de envios</h2><div className="table-wrap"><table><thead><tr>
-      <th>Ultima tentativa</th><th>Destinatario</th><th>Copias</th><th>Status</th><th>Detalhe</th><th>Acoes</th>
+    <section className="table-panel"><h2>Acompanhamento de envios</h2><div className="table-wrap"><table className="fiscal-delivery-table"><thead><tr>
+      <th className="delivery-client-cell">Cliente</th><th>Ultima tentativa</th><th>Destinatario</th><th>Copias</th><th>Status</th><th>Detalhe</th><th>Acoes</th>
     </tr></thead><tbody>{history.length ? history.map((delivery) => {
       const action = canSend && canImport ? fiscalDeliveryAction(delivery) : null;
+      const actionLabel = action === "resend" ? "Reenviar nota e boleto" : "Tentar novamente";
       return <tr key={delivery.id}>
+        <td className="delivery-client-cell">
+          <strong>{delivery.clientName || "Cliente nao identificado"}</strong>
+          <div className="muted">{delivery.clientLocation || "Cidade nao informada"}</div>
+        </td>
         <td>{new Date(delivery.updated_at).toLocaleString("pt-BR")}
           {delivery.sent_at && delivery.status !== "enviado" ? <div className="muted">Ultimo envio aceito: {new Date(delivery.sent_at).toLocaleString("pt-BR")}</div> : null}
         </td>
         <td>{delivery.recipient || "-"}</td><td>{delivery.copy_emails.join("; ") || "-"}</td>
         <td>{delivery.status}</td><td>{delivery.error_message || "-"}</td>
-        <td>{action ? <button className="ghost-button compact-button" type="button" disabled={busy} onClick={() => repeatDelivery(delivery, action)}>
+        <td>{action ? <button className="icon-button" type="button" title={actionLabel} aria-label={`${actionLabel}: ${deliveryClient(delivery)}`} disabled={busy} onClick={() => repeatDelivery(delivery, action)}>
           {action === "resend" ? <Mail size={16} aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
-          {action === "resend" ? "Reenviar nota e boleto" : "Tentar novamente"}
         </button> : "-"}</td>
       </tr>;
-    }) : <tr><td colSpan={6}>Nenhum envio registrado.</td></tr>}</tbody></table></div></section>
+    }) : <tr><td colSpan={7}>{historyUnavailable ? "Nao foi possivel carregar o acompanhamento." : "Nenhum envio registrado."}</td></tr>}</tbody></table></div></section>
   </>;
 }

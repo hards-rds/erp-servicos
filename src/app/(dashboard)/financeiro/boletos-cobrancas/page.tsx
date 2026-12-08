@@ -8,7 +8,8 @@ import { mapInterChargeStatus } from "@/domains/billing/inter";
 import type { InterListedCharge } from "@/lib/integrations/inter-client";
 import { createServerSupabaseClient, createServiceClient } from "@/lib/supabase/server";
 import { listStoredInterCharges } from "@/server/services/inter-charge-service";
-import { InterRecurringPanel, type FiscalDeliveryRow } from "@/components/finance/inter-recurring-panel";
+import { InterRecurringPanel } from "@/components/finance/inter-recurring-panel";
+import { listFiscalDeliveryHistory } from "@/server/services/fiscal-delivery-history";
 
 type PageProps = { searchParams?: Promise<{ status?: string; competence?: string; inter?: string }> };
 
@@ -97,9 +98,9 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
   const service = createServiceClient();
   const { data: dispatchSettings, error: dispatchError } = profile?.company_id ? await supabase.from("billing_dispatch_settings")
     .select("import_inter_recurring,automatic_send").eq("company_id", profile.company_id).maybeSingle() : { data: null, error: null };
-  const { data: deliveries } = profile?.company_id && !dispatchError ? await supabase.from("fiscal_deliveries")
-    .select("id,nfse_document_id,status,recipient,copy_emails,error_message,created_at,updated_at,sent_at,nfse_documents!inner(competence)")
-    .eq("company_id", profile.company_id).eq("nfse_documents.competence", competence).order("created_at", { ascending: false }).limit(100) : { data: [] };
+  const { deliveries, error: historyError } = profile?.company_id && !dispatchError
+    ? await listFiscalDeliveryHistory(supabase, profile.company_id, competence)
+    : { deliveries: [], error: null };
   const permissions: Record<string, boolean> = {};
   for (const [key, module, action] of [["configure", "financeiro.cobrancas", "editar"], ["import", "financeiro.cobrancas", "criar"], ["send", "fiscal.notas", "emitir"]]) {
     const { data } = await supabase.rpc("app_has_permission", { permission_module: module, permission_action: action });
@@ -151,7 +152,7 @@ export default async function BoletosCobrancasPage({ searchParams }: PageProps) 
       <CompetenceFilter value={competence} pathname="/financeiro/boletos-cobrancas" />
       {dispatchError ? <div className="form-error">Aplique a migracao de faturamento para habilitar a importacao recorrente e o acompanhamento de envios.</div> : <InterRecurringPanel
         key={competence} competence={competence} enabled={dispatchSettings?.import_inter_recurring === true} automaticSend={dispatchSettings?.automatic_send === true}
-        canConfigure={permissions.configure} canImport={permissions.import} canSend={permissions.send} deliveries={(deliveries || []) as FiscalDeliveryRow[]}
+        canConfigure={permissions.configure} canImport={permissions.import} canSend={permissions.send} deliveries={deliveries} historyUnavailable={Boolean(historyError)}
       />}
       {message ? <div className={message.kind === "success" ? "form-success" : "form-error"}>{message.text}</div> : null}
       {!interCredential ? <div className="form-error">Configure e ative o Banco Inter antes de emitir cobrancas.</div> : null}

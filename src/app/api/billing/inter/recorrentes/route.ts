@@ -5,6 +5,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { tenantHasFeature } from "@/server/services/saas-plan-service";
 import { importInterRecurringItem, previewInterRecurring } from "@/server/services/inter-recurring-import";
 import { sendImportedNfseDocuments } from "@/server/services/inter-billing-delivery";
+import { listFiscalDeliveryHistory } from "@/server/services/fiscal-delivery-history";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -40,11 +41,9 @@ export async function POST(request: NextRequest) {
   const { company_id: companyId, id: actorId } = access.profile;
   try {
     if (input.action === "history") {
-      const { data, error } = await access.supabase.from("fiscal_deliveries")
-        .select("id,nfse_document_id,status,recipient,copy_emails,error_message,created_at,updated_at,sent_at,nfse_documents!inner(competence)")
-        .eq("company_id", companyId).eq("nfse_documents.competence", input.competence).order("created_at", { ascending: false }).limit(100);
+      const { deliveries, error } = await listFiscalDeliveryHistory(access.supabase, companyId, input.competence);
       if (error) throw new Error("Nao foi possivel atualizar o acompanhamento.");
-      return NextResponse.json({ deliveries: data });
+      return NextResponse.json({ deliveries });
     }
     if (input.action === "preview") return NextResponse.json({ matches: await previewInterRecurring(companyId, input.competence) });
     if (input.action === "configure") {

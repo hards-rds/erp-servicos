@@ -1606,6 +1606,13 @@ summary:focus-visible {
   min-width: 0;
 }
 
+.fiscal-delivery-table .delivery-client-cell {
+  width: 25%;
+  min-width: 190px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .table-scroll-top {
   position: sticky;
   top: 68px;
