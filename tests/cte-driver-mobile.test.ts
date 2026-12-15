@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
-import { BarcodeFormat, BinaryBitmap, Code128Reader, HybridBinarizer, RGBLuminanceSource } from "@zxing/library";
 import { cteMailMayRetry, cteTestEmailDestination } from "../src/domains/transport/cte-email.ts";
 import { mobileCteDefaults, readMobileTripForm } from "../src/domains/transport/driver-cte.ts";
 import { findMgMunicipality, searchMgMunicipalities } from "../src/domains/transport/municipalities-mg.ts";
 import { mgMunicipalityRows } from "../src/domains/transport/municipalities-mg-data.ts";
+import { readNfeBarcode } from "../src/domains/transport/nfe-barcode.ts";
 import { normalizeNfeKey } from "../src/domains/transport/nfe-key.ts";
 import { cteBarcodeWidths } from "../src/lib/pdf/dacte.ts";
 
@@ -20,8 +20,8 @@ function form() {
   return data;
 }
 
-test("reads a real Code 128C bitmap and accepts only correct model 55 keys", () => {
-  const widths = cteBarcodeWidths(key);
+function barcodeImage(value: string) {
+  const widths = cteBarcodeWidths(value);
   const scale = 3;
   const width = 30 * scale + widths.join("").split("").reduce((sum, digit) => sum + Number(digit) * scale, 0);
   const height = 100;
@@ -32,9 +32,16 @@ test("reads a real Code 128C bitmap and accepts only correct model 55 keys", () 
     if (i % 2 === 0) for (let y = 5; y < height - 5; y++) pixels.fill(0, y * width + left, y * width + left + size);
     left += size;
   });
-  const result = new Code128Reader().decode(new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(pixels, width, height))));
-  assert.equal(result.getBarcodeFormat(), BarcodeFormat.CODE_128);
-  assert.equal(normalizeNfeKey(result.getText()), key);
+  return { pixels, width, height };
+}
+
+test("reads a real Code 128C bitmap and accepts only correct model 55 keys", () => {
+  const { pixels, width, height } = barcodeImage(key);
+  assert.deepEqual(readNfeBarcode(pixels, width, height), { status: "ok", key });
+  const invalid = barcodeImage(`${key.slice(0, -1)}0`);
+  assert.deepEqual(readNfeBarcode(invalid.pixels, invalid.width, invalid.height), { status: "invalid_key" });
+  pixels.fill(255);
+  assert.deepEqual(readNfeBarcode(pixels, width, height), { status: "not_found" });
   assert.equal(normalizeNfeKey(`${key.slice(0, -1)}0`), null);
   assert.equal(normalizeNfeKey("31261211222333000181570010000000011123456786"), null);
 });

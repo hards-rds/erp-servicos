@@ -2,7 +2,7 @@
 
 import { Camera, Check, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { normalizeNfeKey } from "@/domains/transport/nfe-key";
 import { OriginCityField } from "./origin-city-field";
 import styles from "../motorista.module.css";
@@ -10,12 +10,23 @@ import styles from "../motorista.module.css";
 export type ClientOption = { id: string; legal_name: string; city: string | null; city_code: string | null; state: string | null };
 export type TripInitial = { id: string; senderId: string; recipientId: string; vehicleId: string; payerRole: string; key: string; originCity: string; destinationCity: string; destinationCode: string; destinationState: string; cargo: string; cargoValue: string; weight: string; freight: string; departure: string };
 
+const scanMessage = {
+  idle: "",
+  reading: "Lendo código de barras...",
+  ok: "Chave lida.",
+  not_found: "Código não lido. Fotografe de perto só as barras do DANFE, com as duas pontas visíveis, ou digite a chave.",
+  invalid_key: "O código lido não contém uma chave válida de NF-e. Confira o código de barras do DANFE ou digite a chave.",
+  invalid_image: "Não foi possível abrir a foto. Tire outra foto ou selecione uma imagem JPG ou PNG.",
+  too_large: "Foto acima de 20 MB. Tire outra foto ou selecione uma imagem menor."
+};
+
 export function DriverTripForm({ initial, clients, vehicles }: { initial: TripInitial; clients: ClientOption[]; vehicles: { id: string; plate: string; model: string | null }[] }) {
   const router = useRouter();
   const [key, setKey] = useState(initial.key);
   const [originCity, setOriginCity] = useState(initial.originCity);
   const [destination, setDestination] = useState({ city: initial.destinationCity, code: initial.destinationCode, state: initial.destinationState });
-  const [scan, setScan] = useState<"idle" | "reading" | "ok" | "error">("idle");
+  const [scan, setScan] = useState<keyof typeof scanMessage>("idle");
+  const scanId = useRef(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -23,17 +34,19 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (!file) return;
-    if (file.size > 20_000_000 || !file.type.startsWith("image/")) { setScan("error"); return; }
+    const requestId = ++scanId.current;
+    setKey("");
+    if (file.size > 20_000_000) { setScan("too_large"); return; }
     setScan("reading");
-    const url = URL.createObjectURL(file);
     try {
-      const { BarcodeFormat, BrowserMultiFormatReader, DecodeHintType } = await import("@zxing/library");
-      const hints = new Map<typeof DecodeHintType.POSSIBLE_FORMATS | typeof DecodeHintType.TRY_HARDER, unknown>([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.CODE_128]], [DecodeHintType.TRY_HARDER, true]]);
-      const result = await new BrowserMultiFormatReader(hints).decodeFromImageUrl(url);
-      const found = normalizeNfeKey(result.getText());
-      if (found) { setKey(found); setScan("ok"); }
-      else setScan("error");
-    } catch { setScan("error"); } finally { URL.revokeObjectURL(url); }
+      const { readNfePhoto } = await import("./nfe-photo");
+      const result = await readNfePhoto(file);
+      if (requestId !== scanId.current) return;
+      if (result.status === "ok") setKey(result.key);
+      setScan(result.status);
+    } catch {
+      if (requestId === scanId.current) setScan("invalid_image");
+    }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -63,8 +76,12 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
     <fieldset className={styles.step}><legend>NF-e e carga</legend><div className={styles.grid}>
       <div className={styles.wide}>
         <div className={styles.actions}><label className={`${styles.cameraButton} ghost-button`}><Camera size={18} /> Fotografar codigo da NF-e<input type="file" accept="image/*" capture="environment" aria-label="Fotografar o codigo de barras da NF-e" onChange={readBarcode} disabled={scan === "reading"} /></label></div>
-        {scan !== "idle" ? <p role="status" className={scan === "error" ? "form-error" : "muted"}>{scan === "reading" ? "Lendo codigo..." : scan === "ok" ? "Chave lida." : "Codigo nao lido. Tire outra foto ou digite a chave."}</p> : null}
-        <label>Chave da NF-e<input name="accessKey" inputMode="numeric" autoComplete="off" value={key} onChange={(e) => { setKey(e.target.value.replace(/\D/g, "").slice(0, 44)); setScan("idle"); }} pattern="[0-9]{44}" required /></label>
+        {scan !== "idle" ? <p role="status" className={scan === "reading" || scan === "ok" ? "muted" : "form-error"}>{scanMessage[scan]}</p> : null}
+        <label>Chave da NF-e<input name="accessKey" inputMode="numeric" autoComplete="off" value={key} onChange={(e) => {
+          scanId.current++;
+          setKey(e.target.value.replace(/\D/g, "").slice(0, 44));
+          setScan("idle");
+        }} pattern="[0-9]{44}" required /></label>
       </div>
       <label className={styles.wide}>Produto predominante<input name="cargoDescription" defaultValue={initial.cargo} maxLength={60} required /></label>
       <label>Peso bruto (kg)<input name="grossWeightKg" inputMode="decimal" defaultValue={initial.weight} required /></label>
