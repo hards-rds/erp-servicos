@@ -25,7 +25,7 @@ export async function DriverTripEditor({ access, id }: { access: DriverAccess; i
   ]);
   const initial: TripInitial = {
     id: trip?.id || randomUUID(), senderId: trip?.sender_client_id || "", recipientId: trip?.recipient_client_id || "", vehicleId: trip?.vehicle_id || "", payerRole: trip?.payer_role || "remetente", key: reference?.access_key || "",
-    originCity: trip?.origin_city || "", originCode: trip?.origin_city_code || "", destinationCity: trip?.destination_city || "", destinationCode: trip?.destination_city_code || "", destinationState: trip?.destination_state || "MG",
+    originCity: trip?.origin_city || "", destinationCity: trip?.destination_city || "", destinationCode: trip?.destination_city_code || "", destinationState: trip?.destination_state || "MG",
     cargo: trip?.cargo_description || "", cargoValue: String(trip?.cargo_value ?? ""), weight: String(trip?.gross_weight_kg ?? ""), freight: String(trip?.freight_value ?? ""), departure: localTime(trip ? new Date(trip.scheduled_departure_at) : new Date())
   };
   const ready = !clientError && !vehicleError && !referenceError && clients?.length && vehicles?.length;

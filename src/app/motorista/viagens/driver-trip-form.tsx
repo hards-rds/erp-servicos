@@ -4,15 +4,16 @@ import { Camera, Check, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { normalizeNfeKey } from "@/domains/transport/nfe-key";
+import { OriginCityField } from "./origin-city-field";
 import styles from "../motorista.module.css";
 
 export type ClientOption = { id: string; legal_name: string; city: string | null; city_code: string | null; state: string | null };
-export type TripInitial = { id: string; senderId: string; recipientId: string; vehicleId: string; payerRole: string; key: string; originCity: string; originCode: string; destinationCity: string; destinationCode: string; destinationState: string; cargo: string; cargoValue: string; weight: string; freight: string; departure: string };
+export type TripInitial = { id: string; senderId: string; recipientId: string; vehicleId: string; payerRole: string; key: string; originCity: string; destinationCity: string; destinationCode: string; destinationState: string; cargo: string; cargoValue: string; weight: string; freight: string; departure: string };
 
 export function DriverTripForm({ initial, clients, vehicles }: { initial: TripInitial; clients: ClientOption[]; vehicles: { id: string; plate: string; model: string | null }[] }) {
   const router = useRouter();
   const [key, setKey] = useState(initial.key);
-  const [origin, setOrigin] = useState({ city: initial.originCity, code: initial.originCode });
+  const [originCity, setOriginCity] = useState(initial.originCity);
   const [destination, setDestination] = useState({ city: initial.destinationCity, code: initial.destinationCode, state: initial.destinationState });
   const [scan, setScan] = useState<"idle" | "reading" | "ok" | "error">("idle");
   const [saving, setSaving] = useState(false);
@@ -40,6 +41,11 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
     if (saving || scan === "reading") return;
     if (!normalizeNfeKey(key)) { setError("Confira os 44 digitos da chave da NF-e."); return; }
     const data = new FormData(event.currentTarget);
+    if (!data.get("originCityCode")) {
+      setError("Selecione um município de Minas Gerais no campo de origem.");
+      event.currentTarget.querySelector<HTMLInputElement>("[name=originCity]")?.focus();
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -65,16 +71,15 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
       <label>Valor da carga (R$)<input name="cargoValue" inputMode="decimal" defaultValue={initial.cargoValue} required /></label>
     </div></fieldset>
     <fieldset className={styles.step}><legend>Clientes e frete</legend><div className={styles.grid}>
-      <label>Remetente<select name="senderClientId" defaultValue={initial.senderId} required onChange={(e) => { const item = clients.find((c) => c.id === e.target.value); if (item?.state === "MG") setOrigin({ city: item.city || "", code: item.city_code || "" }); }}><option value="">Selecione</option>{options}</select></label>
+      <label>Remetente<select name="senderClientId" defaultValue={initial.senderId} required onChange={(e) => { const item = clients.find((c) => c.id === e.target.value); if (item?.state === "MG") setOriginCity(item.city || ""); }}><option value="">Selecione</option>{options}</select></label>
       <label>Destinatario<select name="recipientClientId" defaultValue={initial.recipientId} required onChange={(e) => { const item = clients.find((c) => c.id === e.target.value); if (item) setDestination({ city: item.city || "", code: item.city_code || "", state: item.state || "" }); }}><option value="">Selecione</option>{options}</select></label>
       <label>Quem paga o frete<select name="payerRole" defaultValue={initial.payerRole}><option value="remetente">Remetente</option><option value="destinatario">Destinatario</option></select></label>
       <label>Valor do frete (R$)<input name="freightValue" inputMode="decimal" defaultValue={initial.freight} required /></label>
     </div></fieldset>
-    <fieldset className={styles.step}><legend>Veiculo e rota</legend><div className={styles.grid}>
+    <fieldset className={styles.step}><legend>Veiculo e rota</legend><div className={`${styles.grid} ${styles.routeGrid}`}>
       <label>Veiculo<select name="vehicleId" defaultValue={initial.vehicleId} required><option value="">Selecione</option>{vehicles.map((item) => <option key={item.id} value={item.id}>{item.plate}{item.model ? ` · ${item.model}` : ""}</option>)}</select></label>
       <label>Saida prevista<input name="scheduledDepartureAt" type="datetime-local" defaultValue={initial.departure} required /></label>
-      <label>Origem em MG<input name="originCity" value={origin.city} onChange={(e) => setOrigin({ ...origin, city: e.target.value })} required /></label>
-      <label>IBGE da origem<input name="originCityCode" value={origin.code} onChange={(e) => setOrigin({ ...origin, code: e.target.value })} inputMode="numeric" pattern="31[0-9]{5}" required /></label>
+      <OriginCityField value={originCity} onChange={setOriginCity} />
       <label>Destino<input name="destinationCity" value={destination.city} onChange={(e) => setDestination({ ...destination, city: e.target.value })} required /></label>
       <label>UF do destino<input name="destinationState" value={destination.state} onChange={(e) => setDestination({ ...destination, state: e.target.value.toUpperCase() })} maxLength={2} required /></label>
       <label>IBGE do destino<input name="destinationCityCode" value={destination.code} onChange={(e) => setDestination({ ...destination, code: e.target.value })} inputMode="numeric" pattern="[0-9]{7}" required /></label>

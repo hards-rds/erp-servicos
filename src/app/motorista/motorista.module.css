@@ -28,6 +28,7 @@
 .step { border: 0; border-top: 1px solid var(--border, #d6dce3); padding: 14px 0 0; margin: 0; min-width: 0; }
 .step legend { padding: 0 8px 0 0; font-weight: 700; }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.routeGrid { align-items: start; }
 .wide { grid-column: 1 / -1; }
 .actions { justify-content: flex-start; margin-block: 10px; }
 .key { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -39,6 +40,34 @@
 .cameraButton:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }
 .cameraButton input { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; cursor: pointer; }
 .flags { display: grid; gap: 8px; margin-bottom: 12px; }
+.cityPicker { display: grid; gap: 6px; min-width: 0; }
+.cityInput { position: relative; }
+.cityInput input { width: 100%; }
+.cityPicker small { min-height: 1.25em; }
+.cityOptions {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 4px) 0 auto;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--popover);
+  box-shadow: var(--floating-shadow);
+}
+.cityOption {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cityOption:hover, .cityOption[aria-selected="true"] { background: var(--panel-2); }
 @media (max-width: 480px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
   .titleRow { align-items: flex-start; }

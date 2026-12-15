@@ -11,6 +11,7 @@
 ## Verificacao do piloto
 
 - Entrar como motorista no celular, criar uma viagem com clientes e veiculo ativos, fotografar o Code 128 da NF-e ou digitar a chave.
+- Selecionar a origem pelo nome na lista de municipios de MG. O codigo IBGE vem da tabela oficial, sem consulta externa durante o preenchimento.
 - Conferir origem/destino, peso, carga e frete. Se a foto trouxer a chave, isso nao implica importacao dos dados do XML da NF-e.
 - Emitir e aguardar o retorno da homologacao. Em retorno inconclusivo, consultar a chave. Somente quando a SEFAZ confirmar que nao encontrou o documento o mesmo XML pode ser retransmitido.
 - Baixar DACTE e XML na mesma tela autorizada. Confirmar recebimento dos dois anexos exclusivamente na caixa interna. Falha de e-mail nao impede o download nem a emissao; um envio incerto deve ser conferido na caixa antes de qualquer nova tentativa.

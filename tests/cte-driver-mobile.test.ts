@@ -5,6 +5,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { BarcodeFormat, BinaryBitmap, Code128Reader, HybridBinarizer, RGBLuminanceSource } from "@zxing/library";
 import { cteMailMayRetry, cteTestEmailDestination } from "../src/domains/transport/cte-email.ts";
 import { mobileCteDefaults, readMobileTripForm } from "../src/domains/transport/driver-cte.ts";
+import { findMgMunicipality, searchMgMunicipalities } from "../src/domains/transport/municipalities-mg.ts";
+import { mgMunicipalityRows } from "../src/domains/transport/municipalities-mg-data.ts";
 import { normalizeNfeKey } from "../src/domains/transport/nfe-key.ts";
 import { cteBarcodeWidths } from "../src/lib/pdf/dacte.ts";
 
@@ -44,6 +46,34 @@ test("validates the mobile trip and handles comma and period decimals without ch
   assert.equal(readMobileTripForm(data).trip?.scheduled_departure_at, "2026-12-15T15:00:00-03:00");
   data.set("accessKey", "123456");
   assert.match(readMobileTripForm(data).error || "", /44 digitos/);
+});
+
+test("finds MG municipalities by name without requiring accents or punctuation", () => {
+  assert.equal(mgMunicipalityRows.length, 853);
+  assert.equal(new Set(mgMunicipalityRows.map(([code]) => code)).size, mgMunicipalityRows.length);
+  for (const [code, name] of mgMunicipalityRows) {
+    assert.match(code, /^31\d{5}$/);
+    assert.equal(findMgMunicipality(name)?.code, code);
+  }
+  assert.deepEqual(findMgMunicipality("  UBERLANDIA "), { name: "Uberlândia", code: "3170206" });
+  assert.deepEqual(searchMgMunicipalities("sao joao del rei")[0], { name: "São João del Rei", code: "3162500" });
+  assert.ok(searchMgMunicipalities("sao").length <= 6);
+  assert.deepEqual(searchMgMunicipalities("S"), []);
+  assert.equal(findMgMunicipality("Campinas"), undefined);
+});
+
+test("stores the official MG origin name and rejects a mismatched or missing code", () => {
+  const data = form();
+  const parsed = readMobileTripForm(data);
+  assert.equal(parsed.trip?.origin_city, "Uberlândia");
+  assert.equal(parsed.trip?.origin_city_code, "3170206");
+
+  data.set("originCity", "Uberaba");
+  assert.match(readMobileTripForm(data).error || "", /municipio de Minas Gerais/);
+  data.set("originCityCode", "3170107");
+  assert.equal(readMobileTripForm(data).trip?.origin_city, "Uberaba");
+  data.delete("originCityCode");
+  assert.match(readMobileTripForm(data).error || "", /municipio de Minas Gerais/);
 });
 
 test("driver cannot select tax rules and mail is confined to one internal recipient", () => {
