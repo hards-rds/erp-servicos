@@ -35,6 +35,7 @@ export default async function GeraisPage({ searchParams }: GeraisPageProps) {
   const isMaster = ["master", "system_admin"].includes(profile?.role || "") && profile?.active !== false;
   const message = params?.status ? statusMessages[params.status] : null;
   const fiscalSettings = company?.fiscal_settings as Record<string, unknown> | null | undefined;
+  const cteIssuer = fiscalSettings?.cteIssuer as Record<string, unknown> | undefined;
   const fiscalEnvironment = process.env.NFSE_ENV === "production" ? "production" : "homologation";
 
   return (
@@ -76,11 +77,24 @@ export default async function GeraisPage({ searchParams }: GeraisPageProps) {
               <option value="production">Producao</option>
             </select>
           </label>
+          {company?.service_segment === "transportadora" ? <fieldset className="checkbox-panel">
+            <legend>Emitente do CT-e (MG)</legend>
+            <div className="form-grid">
+              <label>Inscricao estadual<input name="cteStateRegistration" inputMode="numeric" maxLength={16} defaultValue={fiscalString(cteIssuer, "stateRegistration")} disabled={!isMaster} /></label>
+              <label>RNTRC<input name="cteRntrc" inputMode="numeric" maxLength={8} defaultValue={fiscalString(cteIssuer, "rntrc")} disabled={!isMaster} /></label>
+              <label>CEP<input name="cteZipCode" inputMode="numeric" maxLength={9} defaultValue={fiscalString(cteIssuer, "zipCode")} disabled={!isMaster} /></label>
+              <label>Municipio em MG<input name="cteCity" maxLength={60} defaultValue={fiscalString(cteIssuer, "city")} disabled={!isMaster} /></label>
+              <label>Logradouro<input name="cteStreet" maxLength={60} defaultValue={fiscalString(cteIssuer, "street")} disabled={!isMaster} /></label>
+              <label>Numero<input name="cteNumber" maxLength={60} defaultValue={fiscalString(cteIssuer, "number")} disabled={!isMaster} /></label>
+              <label>Bairro<input name="cteDistrict" maxLength={60} defaultValue={fiscalString(cteIssuer, "district")} disabled={!isMaster} /></label>
+              <label>Complemento<input name="cteComplement" maxLength={60} defaultValue={fiscalString(cteIssuer, "complement")} disabled={!isMaster} /></label>
+            </div>
+          </fieldset> : null}
           <fieldset className="checkbox-panel">
             <legend>Emitente da NFS-e</legend>
             <div className="form-grid">
               <label>
-                Codigo IBGE do municipio
+                Codigo IBGE do municipio do emitente
                 <input
                   name="fiscalCityCode"
                   inputMode="numeric"

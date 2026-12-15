@@ -14,14 +14,19 @@ export function VehicleForm({ vehicle }: { vehicle?: VehicleFormValue }) {
     <fieldset><legend>Identificacao</legend>
       <div className="form-grid">
         <label>Placa<input name="plate" defaultValue={vehicle?.plate || ""} placeholder="ABC1D23" maxLength={8} required /></label>
-        <label>RENAVAM<input name="renavam" defaultValue={vehicle?.renavam || ""} inputMode="numeric" /></label>
         <label>UF de registro<input name="registryState" defaultValue={vehicle?.registry_state || "MG"} maxLength={2} required /></label>
         <label>Tipo<select name="vehicleKind" defaultValue={vehicle?.vehicle_kind || "tracao"}><option value="tracao">Tracao</option><option value="reboque">Reboque</option><option value="utilitario">Utilitario</option><option value="outro">Outro</option></select></label>
+        <label>Status<select name="status" defaultValue={vehicle?.status || "ativo"}><option value="ativo">Ativo</option><option value="manutencao">Em manutencao</option><option value="inativo">Inativo</option></select></label>
+        <label>Modelo<input name="model" defaultValue={vehicle?.model || ""} /></label>
       </div>
+    </fieldset>
+    <details>
+      <summary>Dados adicionais</summary>
+      <fieldset><legend>Registro</legend>
       <div className="form-grid">
+        <label>RENAVAM<input name="renavam" defaultValue={vehicle?.renavam || ""} inputMode="numeric" /></label>
         <label>Carroceria<input name="bodyType" defaultValue={vehicle?.body_type || ""} placeholder="Bau, graneleiro, tanque..." /></label>
         <label>Marca<input name="make" defaultValue={vehicle?.make || ""} /></label>
-        <label>Modelo<input name="model" defaultValue={vehicle?.model || ""} /></label>
         <label>Ano modelo<input name="modelYear" type="number" min="1950" max="2200" defaultValue={vehicle?.model_year || ""} /></label>
       </div>
       <div className="form-grid"><label>Cor<input name="color" defaultValue={vehicle?.color || ""} /></label><label>RNTRC<input name="rntrc" defaultValue={vehicle?.rntrc || ""} /></label></div>
@@ -42,8 +47,8 @@ export function VehicleForm({ vehicle }: { vehicle?: VehicleFormValue }) {
     <fieldset><legend>Controle</legend><div className="form-grid">
       <label>Licenciamento vence em<input name="licensingExpiresAt" type="date" defaultValue={vehicle?.licensing_expires_at || ""} /></label>
       <label>Seguro vence em<input name="insuranceExpiresAt" type="date" defaultValue={vehicle?.insurance_expires_at || ""} /></label>
-      <label>Status<select name="status" defaultValue={vehicle?.status || "ativo"}><option value="ativo">Ativo</option><option value="manutencao">Em manutencao</option><option value="inativo">Inativo</option></select></label>
     </div><label>Observacoes<textarea name="notes" defaultValue={vehicle?.notes || ""} /></label></fieldset>
+    </details>
     <button className="primary-button" type="submit">{vehicle?.id ? "Salvar veiculo" : "Cadastrar veiculo"}</button>
   </form>;
 }

@@ -68,11 +68,11 @@ export async function inspectRuntimeCertificate(companyId: string): Promise<Runt
   }
 }
 
-export async function loadRuntimeCertificate(companyId: string): Promise<{
+export async function loadRuntimeCertificate(companyId: string, purpose: "nfse" | "cte" = "nfse"): Promise<{
   certificate?: NfseRuntimeCertificate;
   error?: string;
 }> {
-  if (process.env.NFSE_REAL_EMISSION !== "true") return {};
+  if (purpose === "nfse" && process.env.NFSE_REAL_EMISSION !== "true") return {};
 
   const { data, error } = await readActiveCertificate(companyId);
 

@@ -43,6 +43,17 @@ export async function POST(request: NextRequest) {
   const ibsStateRate = readPercentage(formData, "ibsStateRate");
   const ibsMunicipalRate = readPercentage(formData, "ibsMunicipalRate");
   const cbsRate = readPercentage(formData, "cbsRate");
+  const cteIssuer = {
+    state: "MG",
+    stateRegistration: onlyDigits(readString(formData, "cteStateRegistration")),
+    rntrc: onlyDigits(readString(formData, "cteRntrc")),
+    street: readString(formData, "cteStreet"),
+    number: readString(formData, "cteNumber"),
+    complement: readString(formData, "cteComplement"),
+    district: readString(formData, "cteDistrict"),
+    city: readString(formData, "cteCity"),
+    zipCode: onlyDigits(readString(formData, "cteZipCode"))
+  };
 
   if (!name || !segments.has(serviceSegment)) {
     return NextResponse.redirect(new URL("/configuracoes/gerais?status=invalid", request.url), 303);
@@ -77,6 +88,7 @@ export async function POST(request: NextRequest) {
       service_segment: serviceSegment,
       fiscal_settings: {
         ...existingFiscalSettings,
+        ...(serviceSegment === "transportadora" && formData.has("cteStateRegistration") ? { cteIssuer } : {}),
         cityCode,
         municipalRegistration,
         series,
