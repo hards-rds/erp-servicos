@@ -78,7 +78,7 @@ export default async function GeraisPage({ searchParams }: GeraisPageProps) {
               <option value="production">Producao</option>
             </select>
           </label>
-          {company?.service_segment === "transportadora" ? <fieldset className="checkbox-panel">
+          {company?.service_segment === "transportadora" ? <fieldset id="emitente-cte" className="checkbox-panel">
             <legend>Emitente do CT-e (MG)</legend>
             <div className="form-grid">
               <label>Inscricao estadual<input name="cteStateRegistration" inputMode="numeric" maxLength={16} defaultValue={fiscalString(cteIssuer, "stateRegistration")} disabled={!isMaster} /></label>

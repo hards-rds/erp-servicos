@@ -57,6 +57,19 @@ const SIDEBAR_STORAGE_KEY = "erp-servicos:sidebar-collapsed";
 const THEME_STORAGE_KEY = "erp-servicos:theme";
 type Theme = "dark" | "light";
 
+const transportNav = [
+  {
+    title: "Transporte",
+    items: [
+      { href: "/transporte/viagens", label: "Viagens", icon: Route },
+      { href: "/fiscal/emissao-cte", label: "Emissão de CT-e", icon: FileCheck2 },
+      { href: "/cadastros/clientes", label: "Clientes", icon: Building2 },
+      { href: "/transporte/frota", label: "Frota", icon: Truck },
+      { href: "/transporte/motoristas", label: "Motoristas", icon: Users }
+    ]
+  }
+];
+
 const nav = [
   {
     title: "Dashboard",
@@ -80,18 +93,10 @@ const nav = [
     ]
   },
   {
-    title: "Transporte",
-    items: [
-      { href: "/transporte/frota", label: "Frota", icon: Truck, onlyForSegments: ["transportadora"] },
-      { href: "/transporte/motoristas", label: "Motoristas", icon: Users, onlyForSegments: ["transportadora"] },
-      { href: "/transporte/viagens", label: "Viagens", icon: Route, onlyForSegments: ["transportadora"] }
-    ]
-  },
-  {
     title: "Operacao",
     items: [
-      { href: "/operacao/vendas", label: "Vendas", icon: ShoppingCart, hiddenForSegments: ["transportadora"] },
-      { href: "/operacao/estoque", label: "Estoque", icon: Package, hiddenForSegments: ["transportadora"] },
+      { href: "/operacao/vendas", label: "Vendas", icon: ShoppingCart },
+      { href: "/operacao/estoque", label: "Estoque", icon: Package },
       { href: "/operacao/chamados", label: "Chamados", icon: MessagesSquare, onlyForSegments: ["tecnologia"] }
     ]
   },
@@ -116,9 +121,8 @@ const nav = [
   {
     title: "Fiscal",
     items: [
-      { href: "/fiscal/emissao-nfse", label: "Emissao de NFS-e", icon: FilePlus2, hiddenForSegments: ["transportadora"] },
-      { href: "/fiscal/notas-emitidas", label: "Notas Emitidas", icon: ReceiptText, hiddenForSegments: ["transportadora"] },
-      { href: "/fiscal/emissao-cte", label: "Emissao de CT-e", icon: FileCheck2, onlyForSegments: ["transportadora"] }
+      { href: "/fiscal/emissao-nfse", label: "Emissao de NFS-e", icon: FilePlus2 },
+      { href: "/fiscal/notas-emitidas", label: "Notas Emitidas", icon: ReceiptText }
     ]
   },
   {
@@ -175,7 +179,7 @@ export function AppShellClient({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>("dark");
-  const segmentNav = nav
+  const segmentNav = activeCompanySegment === "transportadora" ? transportNav : nav
     .map((group) => ({
       ...group,
       items: group.items.filter((item) => {

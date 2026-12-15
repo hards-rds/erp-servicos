@@ -1,3 +1,4 @@
+import { BadgeCheck, Building2, Mail, Settings, UserRoundCog, Users } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RowActionsMenu } from "@/components/ui/row-actions-menu";
 import { getTransportContext } from "@/lib/transport/server";
@@ -16,9 +17,24 @@ export default async function CtePage({ searchParams }: { searchParams?: Promise
     context.supabase.rpc("app_has_permission", { permission_module: "fiscal.cte", permission_action: "excluir" })
   ]) : [{ data: [] }, { data: false }];
   const message = query?.status ? messages[query.status] : null;
+  const canManageSettings = context.ok && ["master", "system_admin"].includes(context.profile.role);
 
   return <>
-    <PageHeader area="Fiscal" title="Emissao de CT-e" description="CT-e rodoviario · Homologacao SEFAZ-MG" action={<a className="primary-button button-link" href="/transporte/viagens">Selecionar viagem</a>} />
+    <PageHeader
+      area="Fiscal"
+      title="Emissão de CT-e"
+      description="CT-e rodoviário · Homologação SEFAZ-MG"
+      action={<div className="cte-header-actions">
+        <a className="primary-button button-link" href="/transporte/viagens">Selecionar viagem</a>
+        {canManageSettings ? <RowActionsMenu label="Administração da transportadora" icon={<Settings aria-hidden="true" size={18} />}>
+          <a href="/configuracoes/gerais#emitente-cte"><Building2 aria-hidden="true" /> Dados do emitente</a>
+          <a href="/configuracoes/certificado-digital"><BadgeCheck aria-hidden="true" /> Certificado digital</a>
+          <a href="/configuracoes/emails"><Mail aria-hidden="true" /> E-mails</a>
+          <a href="/configuracoes/usuarios"><Users aria-hidden="true" /> Usuários</a>
+          <a href="/configuracoes/grupos-de-acesso"><UserRoundCog aria-hidden="true" /> Grupos de acesso</a>
+        </RowActionsMenu> : null}
+      </div>}
+    />
     {message ? <div className={query?.status === "deleted" ? "form-success" : "form-error"}>{message}</div> : null}
     <section className="table-panel">
       <h2>Fila fiscal</h2>

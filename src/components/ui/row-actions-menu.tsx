@@ -4,7 +4,11 @@ import { Ellipsis } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-export function RowActionsMenu({ children, label = "Acoes do registro" }: { children: ReactNode; label?: string }) {
+export function RowActionsMenu({
+  children,
+  label = "Acoes do registro",
+  icon
+}: { children: ReactNode; label?: string; icon?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<CSSProperties>({});
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -63,7 +67,7 @@ export function RowActionsMenu({ children, label = "Acoes do registro" }: { chil
         aria-haspopup="menu"
         onClick={() => open ? setOpen(false) : openMenu()}
       >
-        <Ellipsis aria-hidden="true" size={18} />
+        {icon ?? <Ellipsis aria-hidden="true" size={18} />}
       </button>
       {open && typeof document !== "undefined" ? createPortal(
         <div ref={menuRef} className="row-actions-popover" role="menu" aria-label={label} style={position}>

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { MetricCard } from "@/components/ui/metric-card";
 import { CompetenceFilter } from "@/components/ui/competence-filter";
 import { PageHeader } from "@/components/layout/page-header";
@@ -47,6 +48,23 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
   const { data: profile } = user
     ? await supabase.from("profiles").select("company_id").eq("id", user.id).maybeSingle()
     : { data: null };
+  const { data: company } = profile?.company_id
+    ? await supabase.from("companies").select("service_segment").eq("id", profile.company_id).maybeSingle()
+    : { data: null };
+
+  if (company?.service_segment === "transportadora") {
+    const { data: canViewTrips } = await supabase.rpc("app_has_permission", {
+      permission_module: "transporte.viagens",
+      permission_action: "visualizar"
+    });
+    if (canViewTrips === true) redirect("/transporte/viagens");
+
+    const { data: canViewCte } = await supabase.rpc("app_has_permission", {
+      permission_module: "fiscal.cte",
+      permission_action: "visualizar"
+    });
+    redirect(canViewCte === true ? "/fiscal/emissao-cte" : "/cadastros/clientes");
+  }
 
   let entries: FinancialEntryRow[] = [];
   let payables: PayableRow[] = [];

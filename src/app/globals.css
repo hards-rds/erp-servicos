@@ -1062,6 +1062,21 @@ summary:focus-visible {
   gap: 8px;
 }
 
+.cte-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cte-header-actions .row-actions-menu {
+  flex-shrink: 0;
+}
+
+#emitente-cte {
+  scroll-margin-top: 90px;
+}
+
 .competence-filter {
   min-height: 70px;
   padding: 12px 14px;
