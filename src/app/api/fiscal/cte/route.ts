@@ -1,13 +1,11 @@
-import { isDeepStrictEqual } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import { calculateCteIbsCbs } from "@/domains/fiscal/ibs-cbs";
-import { buildCteMg, validateCteMg } from "@/domains/transport/cte-mg";
+import { validateCteMg } from "@/domains/transport/cte-mg";
 import { parseTransportNumber } from "@/domains/transport/validation";
 import { writeCompanyAudit } from "@/lib/auth/api-access";
-import { loadRuntimeCertificate } from "@/lib/certificates/runtime-certificate";
-import { callCteMg, readCteResponse, signCte } from "@/lib/integrations/cte-sefaz-mg";
 import { createServiceClient } from "@/lib/supabase/server";
 import { cteWritableStatuses, isCteWritable, loadCteCompany, loadCteInput } from "@/lib/transport/cte-record";
+import { transmitStoredCte } from "@/lib/transport/cte-transmission";
 import { getTransportContext, transportRedirectStatus } from "@/lib/transport/server";
 
 export const maxDuration = 60;
@@ -103,74 +101,5 @@ export async function POST(request: NextRequest) {
     return redirect(action === "update" ? "updated" : validated ? "validated" : "validation", id);
   }
 
-  if (process.env.CTE_MG_HOMOLOGATION !== "true") return redirect("disabled", id);
-  if (doc.environment !== "homologacao" || doc.issue_state !== "MG" || doc.modal !== "rodoviario" || doc.service_type !== "normal") return redirect("locked", id);
-  const certificate = (await loadRuntimeCertificate(profile.company_id, "cte")).certificate;
-  if (!certificate) return redirect("certificate", id);
-
-  let key: string;
-  let signedXml: string;
-  let attemptedAt = doc.updated_at;
-  if (action === "send") {
-    if (doc.status !== "validado" || !doc.request_payload?.validatedInput) return redirect("revalidate", id);
-    const company = await loadCteCompany(db, profile.company_id);
-    if (!company) return redirect("error", id);
-    const { input } = await loadCteInput(db, profile.company_id, doc, company);
-    if (!input || !isDeepStrictEqual(doc.request_payload.validatedInput, input)) return redirect("revalidate", id);
-
-    let reserved: { key: string; xml: string; time: string } | undefined;
-    for (let attempt = 0; attempt < 5 && !reserved; attempt++) {
-      const { data: previous, error: previousError } = await docs().select("document_number").eq("company_id", profile.company_id).eq("series", doc.series).not("document_number", "is", null).order("document_number", { ascending: false }).limit(1).maybeSingle();
-      if (previousError) return redirect("error", id);
-      const documentNumber = Number(doc.document_number ?? Number(previous?.document_number ?? 0) + 1);
-      let built: ReturnType<typeof buildCteMg>;
-      let xml: string;
-      try {
-        built = buildCteMg(input, documentNumber);
-        xml = signCte(built.xml, certificate);
-      } catch {
-        return redirect("sign_error", id);
-      }
-      const stamp = updated();
-      const { data: claimed, error } = await docs().update({ ...stamp, status: "enfileirado", document_number: documentNumber, access_key: built.key, issued_at: built.issued, rejection_message: null, request_payload: { signedXml: xml, sentAt: stamp.updated_at }, response_payload: null, sender_data: input.sender, recipient_data: input.recipient, payer_data: input.payer, cargo_data: input.cargo }).match(byVersion()).select("id").maybeSingle();
-      if (error?.code === "23505" && error.message.includes("series_document_number")) continue;
-      if (error?.code === "23505") return redirect("trip_already_sent", id);
-      if (error) return redirect("error", id);
-      if (!claimed) return redirect("locked", id);
-      reserved = { key: built.key, xml, time: stamp.updated_at };
-    }
-    if (!reserved) return redirect("locked", id);
-    ({ key, xml: signedXml, time: attemptedAt } = reserved);
-  } else {
-    if (doc.status !== "enfileirado" || !doc.access_key || !doc.request_payload?.signedXml) return redirect("locked", id);
-    if (Date.now() - Date.parse(doc.request_payload.sentAt) < 25_000) return redirect("wait", id);
-    key = doc.access_key;
-    signedXml = doc.request_payload.signedXml;
-    if (action === "retry") {
-      if (doc.response_payload?.consultedNotFound !== true) return redirect("wait", id);
-      const stamp = updated();
-      const { data: claimed, error } = await docs().update({ ...stamp, request_payload: { ...doc.request_payload, sentAt: stamp.updated_at }, response_payload: null, rejection_message: null }).match(byVersion()).select("id").maybeSingle();
-      if (error || !claimed) return redirect("locked", id);
-      attemptedAt = stamp.updated_at;
-    }
-  }
-
-  const operation = action === "consult" ? "consult" : "send";
-  const pending = () => docs().update({ ...updated(), rejection_message: "Sem retorno conclusivo. Consulte a situacao na SEFAZ antes de tentar novamente.", response_payload: null }).match({ id, company_id: profile.company_id, status: "enfileirado", access_key: key, updated_at: attemptedAt });
-  let result: ReturnType<typeof readCteResponse>;
-  try {
-    result = readCteResponse(operation, await callCteMg(operation, operation === "send" ? signedXml : key, certificate), key, signedXml);
-  } catch {
-    await pending();
-    await audit(id, { outcome: "pending" });
-    return redirect("pending", id);
-  }
-
-  const outcome = result.status === "authorized"
-    ? { status: "autorizado", protocol: result.protocol, authorized_xml: result.authorizedXml, rejection_message: null }
-    : { status: result.status === "rejected" ? "rejeitado" : "enfileirado", rejection_message: `${result.code} - ${result.reason}` };
-  const { data: saved, error } = await docs().update({ ...updated(), ...outcome, response_payload: { code: result.code, reason: result.reason, consultedNotFound: operation === "consult" && result.code === "217" } }).match({ id, company_id: profile.company_id, status: "enfileirado", access_key: key, updated_at: attemptedAt }).select("id").maybeSingle();
-  if (error || !saved) return redirect("pending", id);
-  await audit(id, { outcome: result.status, code: result.code });
-  return redirect(result.status, id);
+  return redirect(await transmitStoredCte({ db, profile, doc, action, audit: (metadata) => audit(id, metadata) }), id);
 }

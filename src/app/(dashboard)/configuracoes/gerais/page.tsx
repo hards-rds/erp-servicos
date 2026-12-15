@@ -36,6 +36,7 @@ export default async function GeraisPage({ searchParams }: GeraisPageProps) {
   const message = params?.status ? statusMessages[params.status] : null;
   const fiscalSettings = company?.fiscal_settings as Record<string, unknown> | null | undefined;
   const cteIssuer = fiscalSettings?.cteIssuer as Record<string, unknown> | undefined;
+  const cteDriver = fiscalSettings?.cteDriverDefaults as Record<string, unknown> | undefined;
   const fiscalEnvironment = process.env.NFSE_ENV === "production" ? "production" : "homologation";
 
   return (
@@ -89,6 +90,17 @@ export default async function GeraisPage({ searchParams }: GeraisPageProps) {
               <label>Bairro<input name="cteDistrict" maxLength={60} defaultValue={fiscalString(cteIssuer, "district")} disabled={!isMaster} /></label>
               <label>Complemento<input name="cteComplement" maxLength={60} defaultValue={fiscalString(cteIssuer, "complement")} disabled={!isMaster} /></label>
             </div>
+          </fieldset> : null}
+          {company?.service_segment === "transportadora" ? <fieldset className="checkbox-panel">
+            <legend>CT-e pelo motorista (homologacao)</legend>
+            <div className="form-grid">
+              <label>Serie<input type="number" name="cteDriverSeries" min={1} max={889} defaultValue={fiscalString(cteDriver, "series")} disabled={!isMaster} /></label>
+              <label>CFOP dentro de MG<input name="cteDriverCfopMg" inputMode="numeric" pattern="535[1-7]" maxLength={4} defaultValue={fiscalString(cteDriver, "cfopMg")} disabled={!isMaster} /></label>
+              <label>CFOP interestadual<input name="cteDriverCfopInterstate" inputMode="numeric" pattern="635[1-7]" maxLength={4} defaultValue={fiscalString(cteDriver, "cfopInterstate")} disabled={!isMaster} /></label>
+              <label>ICMS em MG (%)<input name="cteDriverIcmsMg" inputMode="decimal" defaultValue={fiscalString(cteDriver, "icmsMg")} disabled={!isMaster} /></label>
+              <label>ICMS interestadual (%)<input name="cteDriverIcmsInterstate" inputMode="decimal" defaultValue={fiscalString(cteDriver, "icmsInterstate")} disabled={!isMaster} /></label>
+            </div>
+            <label className="checkbox-row"><input name="cteDriverIntegralBase" type="checkbox" defaultChecked={cteDriver?.integralBase === true} disabled={!isMaster} /> Regime normal: ICMS CST 00 e IBS/CBS integral, com base igual ao frete</label>
           </fieldset> : null}
           <fieldset className="checkbox-panel">
             <legend>Emitente da NFS-e</legend>

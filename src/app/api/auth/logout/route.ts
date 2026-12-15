@@ -10,7 +10,7 @@ type CookieToSet = {
 };
 
 export async function POST(request: Request) {
-  const response = NextResponse.redirect(new URL("/login", request.url), { status: 303 });
+  const response = NextResponse.redirect(new URL(new URL(request.url).searchParams.get("portal") === "motorista" ? "/motorista/entrar" : "/login", request.url), { status: 303 });
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!supabaseUrl || !publishableKey) return response;

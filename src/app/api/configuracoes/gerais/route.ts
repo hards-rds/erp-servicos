@@ -54,6 +54,10 @@ export async function POST(request: NextRequest) {
     city: readString(formData, "cteCity"),
     zipCode: onlyDigits(readString(formData, "cteZipCode"))
   };
+  const cteDriverDefaults = {
+    series: readString(formData, "cteDriverSeries"), cfopMg: readString(formData, "cteDriverCfopMg"), cfopInterstate: readString(formData, "cteDriverCfopInterstate"),
+    icmsMg: readString(formData, "cteDriverIcmsMg").replace(",", "."), icmsInterstate: readString(formData, "cteDriverIcmsInterstate").replace(",", "."), integralBase: formData.get("cteDriverIntegralBase") === "on"
+  };
 
   if (!name || !segments.has(serviceSegment)) {
     return NextResponse.redirect(new URL("/configuracoes/gerais?status=invalid", request.url), 303);
@@ -89,6 +93,7 @@ export async function POST(request: NextRequest) {
       fiscal_settings: {
         ...existingFiscalSettings,
         ...(serviceSegment === "transportadora" && formData.has("cteStateRegistration") ? { cteIssuer } : {}),
+        ...(serviceSegment === "transportadora" && formData.has("cteDriverSeries") ? { cteDriverDefaults } : {}),
         cityCode,
         municipalRegistration,
         series,

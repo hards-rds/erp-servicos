@@ -1,6 +1,9 @@
 import { randomInt } from "node:crypto";
 import { calculateCteIbsCbs, type CteIbsCbsData } from "../fiscal/ibs-cbs.ts";
 import { isValidCnpj, isValidCpfOrCnpj } from "../../lib/validations/br-documents.ts";
+import { accessKeyDigit, validNfeKey } from "./nfe-key.ts";
+
+export { accessKeyDigit } from "./nfe-key.ts";
 
 export const cteNamespace = "http://www.portalfiscal.inf.br/cte";
 const testName = "CTE EMITIDO EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL";
@@ -16,12 +19,6 @@ export type CteInput = {
   cargo: { description: string; weightKg: number; value: number }; nfeKeys: string[];
   tax: { crt: string; cst: string; base: number; rate: number; amount: number; ibsCbs?: Partial<CteIbsCbsData> };
 };
-
-export function accessKeyDigit(base: string) {
-  const sum = [...base].reverse().reduce((total, digit, i) => total + Number(digit) * (2 + i % 8), 0);
-  const digit = 11 - sum % 11;
-  return digit >= 10 ? "0" : String(digit);
-}
 
 function validCity(city: CteCity) {
   return Boolean(city.city && city.city.length <= 60 && /^\d{7}$/.test(city.cityCode) && city.cityCode.startsWith(stateCodes[city.state] || "--"));
@@ -54,7 +51,7 @@ export function validateCteMg(input: CteInput) {
   if (!/^\d{8}$/.test(input.rntrc)) errors.push("Informe o RNTRC do emitente nas Configuracoes Gerais.");
   if (!inRange(freight, moneyMax) || freight <= 0 || !inRange(receivable, freight)) errors.push("O frete deve ser positivo e o valor a receber nao pode exceder o frete.");
   if (!cargo.description || cargo.description.length > 60 || !inRange(cargo.weightKg, 99_999_999_999) || cargo.weightKg <= 0 || !inRange(cargo.value, moneyMax) || cargo.value <= 0) errors.push("Informe produto predominante (ate 60 caracteres), peso e valor da carga na viagem.");
-  if (!input.nfeKeys.length || input.nfeKeys.some((key) => !/^\d{44}$/.test(key) || key.slice(20, 22) !== "55" || accessKeyDigit(key.slice(0, -1)) !== key.at(-1))) errors.push("Vincule a viagem a pelo menos uma chave valida de NF-e (modelo 55).");
+  if (!input.nfeKeys.length || input.nfeKeys.some((key) => !validNfeKey(key))) errors.push("Vincule a viagem a pelo menos uma chave valida de NF-e (modelo 55).");
   if (!["1", "3"].includes(tax.crt)) errors.push("O piloto aceita CRT 1 (Simples Nacional) ou CRT 3 (regime normal).");
   if (tax.crt === "3" && (tax.cst !== "00" || !inRange(tax.base, moneyMax) || tax.base <= 0 || !inRange(tax.rate, 100) || tax.rate <= 0 || !inRange(tax.amount, moneyMax) || Math.abs(tax.amount - Math.round(tax.base * tax.rate) / 100) > 0.005)) errors.push("Para CRT 3, informe ICMS CST 00 com base, aliquota e valor coerentes.");
   const ibs = tax.ibsCbs;

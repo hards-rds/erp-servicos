@@ -88,7 +88,7 @@ export async function requireCompanyPermission(options: CompanyAccessOptions) {
 
 export async function writeCompanyAudit(input: {
   companyId: string;
-  actorId: string;
+  actorId?: string | null;
   entity: string;
   entityId?: string | null;
   action: string;
@@ -99,7 +99,7 @@ export async function writeCompanyAudit(input: {
     const service = createServiceClient();
     const { error } = await service.from("audit_logs").insert({
       company_id: input.companyId,
-      actor_id: input.actorId,
+      actor_id: input.actorId || null,
       entity: input.entity,
       entity_id: input.entityId || null,
       action: input.action,

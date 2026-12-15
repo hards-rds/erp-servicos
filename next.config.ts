@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["pdfkit"],
   outputFileTracingIncludes: {
     "/api/fiscal/cte/\\[id\\]/download": ["./node_modules/pdfkit/js/data/*.afm"],
+    "/api/fiscal/cte": ["./node_modules/pdfkit/js/data/*.afm"],
+    "/api/motorista/cte": ["./node_modules/pdfkit/js/data/*.afm"],
+    "/api/motorista/cte/\\[id\\]/download": ["./node_modules/pdfkit/js/data/*.afm"],
     "/api/fiscal/nfse/danfse": ["./node_modules/pdfkit/js/data/*.afm"],
     "/api/fiscal/nfse/emitir": ["./node_modules/pdfkit/js/data/*.afm"],
     "/api/fiscal/nfse/enviar-email": ["./node_modules/pdfkit/js/data/*.afm"],
