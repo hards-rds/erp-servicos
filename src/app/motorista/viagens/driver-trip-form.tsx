@@ -1,9 +1,10 @@
 "use client";
 
-import { Camera, Check, FileUp, ImagePlus, Save } from "lucide-react";
+import { Camera, Check, FileUp, ImagePlus, Save, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { normalizeNfeKey } from "@/domains/transport/nfe-key";
+import type { NfeTripImport } from "@/domains/transport/nfe-trip-import";
 import { OriginCityField } from "./origin-city-field";
 import styles from "../motorista.module.css";
 
@@ -23,7 +24,10 @@ const scanMessage = {
   too_large: "Foto acima de 20 MB. Tire outra foto ou selecione uma imagem menor."
 };
 
-export function DriverTripForm({ initial, clients, vehicles }: { initial: TripInitial; clients: ClientOption[]; vehicles: { id: string; plate: string; model: string | null }[] }) {
+type NfeTripFields = Omit<NfeTripImport, "senderDocument" | "recipientDocument">;
+type NfeClientMatches = { senderId?: string | null; recipientId?: string | null };
+
+export function DriverTripForm({ initial, clients, vehicles, nfeLookupEnabled = false }: { initial: TripInitial; clients: ClientOption[]; vehicles: { id: string; plate: string; model: string | null }[]; nfeLookupEnabled?: boolean }) {
   const router = useRouter();
   const [key, setKey] = useState(initial.key);
   const [senderId, setSenderId] = useState(initial.senderId);
@@ -37,10 +41,11 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
   const scanning = scan === "reading" || scan === "reading_text";
   const scanId = useRef(0);
   const [importing, setImporting] = useState(false);
+  const [lookingUpNfe, setLookingUpNfe] = useState(false);
   const [importMessage, setImportMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const busy = saving || scanning || importing;
+  const busy = saving || scanning || importing || lookingUpNfe;
 
   async function readPhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -78,6 +83,27 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
     }
   }
 
+  function fillNfeFields(data: NfeTripFields, matches: NfeClientMatches, label: string) {
+    const selectedSender = clients.find((item) => item.id === matches.senderId)?.id ?? "";
+    const selectedRecipient = clients.find((item) => item.id === matches.recipientId)?.id ?? "";
+    setKey(data.key);
+    setSenderId(selectedSender);
+    setRecipientId(selectedRecipient);
+    setOriginCity(data.originCity ?? "");
+    setDestination(data.destination ?? { city: "", code: "", state: "MG" });
+    setCargo(data.cargo);
+    setWeight(data.weight);
+    setCargoValue(data.cargoValue);
+    setError("");
+    const missingClients = [!selectedSender && "remetente", !selectedRecipient && "destinatário"].filter(Boolean).join(" e ");
+    setImportMessage({
+      kind: "success",
+      text: missingClients
+        ? `${label}. Confira os dados e selecione manualmente: ${missingClients}.`
+        : `${label}. Confira a rota e a carga, e preencha os dados do transporte.`
+    });
+  }
+
   async function importXml(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
@@ -102,43 +128,54 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
         return;
       }
 
-      let selectedSender = "";
-      let selectedRecipient = "";
+      let matches: NfeClientMatches = {};
       try {
         const response = await fetch("/api/motorista/nfe/clientes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ senderDocument: data.senderDocument, recipientDocument: data.recipientDocument })
         });
-        if (response.ok) {
-          const match: { senderId?: string; recipientId?: string } = await response.json();
-          selectedSender = clients.find((item) => item.id === match.senderId)?.id ?? "";
-          selectedRecipient = clients.find((item) => item.id === match.recipientId)?.id ?? "";
-        }
+        if (response.ok) matches = await response.json();
       } catch {
         // The XML can still fill the other fields if the client lookup is unavailable.
       }
       if (requestId !== scanId.current) return;
-      setKey(data.key);
-      setSenderId(selectedSender);
-      setRecipientId(selectedRecipient);
-      if (data.originCity) setOriginCity(data.originCity);
-      if (data.destination) setDestination(data.destination);
-      if (data.cargo) setCargo(data.cargo);
-      if (data.weight) setWeight(data.weight);
-      if (data.cargoValue) setCargoValue(data.cargoValue);
-      setError("");
-      const missingClients = [!selectedSender && "remetente", !selectedRecipient && "destinatário"].filter(Boolean).join(" e ");
-      setImportMessage({
-        kind: "success",
-        text: missingClients
-          ? `XML importado. Confira os dados e selecione manualmente: ${missingClients}.`
-          : "XML importado. Confira a rota e a carga, e preencha os dados do transporte."
-      });
+      fillNfeFields(data, matches, "XML importado");
     } catch {
       if (requestId === scanId.current) setImportMessage({ kind: "error", text: "Não foi possível ler o XML da NF-e." });
     } finally {
       setImporting(false);
+    }
+  }
+
+  async function lookupNfe() {
+    if (!nfeLookupEnabled || busy) return;
+    const requestedKey = normalizeNfeKey(key);
+    if (!requestedKey) {
+      setImportMessage({ kind: "error", text: "Confira os 44 dígitos da chave da NF-e." });
+      return;
+    }
+    const requestId = ++scanId.current;
+    setScan("idle");
+    setImportMessage(null);
+    setLookingUpNfe(true);
+    try {
+      const response = await fetch("/api/motorista/nfe/buscar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: requestedKey })
+      });
+      const result: { data?: NfeTripFields & NfeClientMatches; error?: string } = await response.json();
+      if (requestId !== scanId.current) return;
+      if (!response.ok || result.data?.key !== requestedKey) {
+        setImportMessage({ kind: "error", text: result.error || "Não foi possível buscar a NF-e. Use o XML ou tente mais tarde." });
+        return;
+      }
+      fillNfeFields(result.data, result.data, "NF-e localizada");
+    } catch {
+      if (requestId === scanId.current) setImportMessage({ kind: "error", text: "Não foi possível buscar a NF-e. Use o XML ou tente mais tarde." });
+    } finally {
+      setLookingUpNfe(false);
     }
   }
 
@@ -183,13 +220,20 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
           </label>
         </div>
         {scan !== "idle" ? <p role="status" className={scanning || scan === "ok" ? "muted" : "form-error"}>{scanMessage[scan]}</p> : null}
-        {importing ? <p role="status" className="muted">Lendo XML da NF-e...</p> : null}
-        {importMessage ? <p role="status" className={importMessage.kind === "success" ? "muted" : "form-error"}>{importMessage.text}</p> : null}
         <label>Chave da NF-e<input name="accessKey" inputMode="numeric" autoComplete="off" value={key} onChange={(e) => {
           scanId.current++;
           setKey(e.target.value.replace(/\D/g, "").slice(0, 44));
           setScan("idle");
+          setImportMessage(null);
         }} pattern="[0-9]{44}" required /></label>
+        {nfeLookupEnabled ? <div className={styles.actions}>
+          <button type="button" className="ghost-button" onClick={lookupNfe} disabled={busy || !key}>
+            <Search aria-hidden="true" size={18} /> Buscar NF-e
+          </button>
+          {lookingUpNfe ? <span role="status" className="muted">Consultando SEFAZ...</span> : null}
+        </div> : null}
+        {importing ? <p role="status" className="muted">Lendo XML da NF-e...</p> : null}
+        {importMessage ? <p role="status" className={importMessage.kind === "success" ? "muted" : "form-error"}>{importMessage.text}</p> : null}
       </div>
       <label className={styles.wide}>Produto predominante<input name="cargoDescription" value={cargo} onChange={(event) => setCargo(event.target.value)} maxLength={60} required /></label>
       <label>Peso bruto (kg)<input name="grossWeightKg" inputMode="decimal" value={weight} onChange={(event) => setWeight(event.target.value)} required /></label>

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import type { DriverAccess } from "@/lib/transport/driver-access";
 import { readDriverTrip } from "@/lib/transport/driver-access";
 import { readDriverTripCte } from "@/lib/transport/driver-cte";
+import { driverNfeLookupEnvironment } from "@/lib/transport/nfe-lookup-config";
 import { DriverTripForm, type TripInitial } from "./driver-trip-form";
 import styles from "../motorista.module.css";
 
@@ -32,6 +33,6 @@ export async function DriverTripEditor({ access, id }: { access: DriverAccess; i
   return <>
     <header className={styles.header}><Link href={id ? `/motorista/viagens/${id}` : "/motorista"} className="ghost-button button-link"><ArrowLeft size={18} /> Voltar</Link><span className="badge neutral">Homologacao</span></header>
     <div className={styles.titleRow}><h1>{trip ? "Editar viagem" : "Nova viagem"}</h1></div>
-    {ready ? <DriverTripForm initial={initial} clients={clients} vehicles={vehicles} /> : <p className="form-error">{clientError || vehicleError || referenceError ? "Nao foi possivel carregar os cadastros da empresa." : "O escritorio precisa cadastrar os clientes e um veiculo ativo antes da viagem."}</p>}
+    {ready ? <DriverTripForm initial={initial} clients={clients} vehicles={vehicles} nfeLookupEnabled={driverNfeLookupEnvironment(companyId) !== null} /> : <p className="form-error">{clientError || vehicleError || referenceError ? "Nao foi possivel carregar os cadastros da empresa." : "O escritorio precisa cadastrar os clientes e um veiculo ativo antes da viagem."}</p>}
   </>;
 }

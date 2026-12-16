@@ -1,22 +1,9 @@
-import { DOMParser } from "@xmldom/xmldom";
 import { findMgMunicipality } from "./municipalities-mg.ts";
 import { validNfeKey } from "./nfe-key.ts";
+import { nfeNamespace, nfeXmlChild as child, nfeXmlChildren as children, nfeXmlValue as value, parseNfeXml } from "./nfe-xml.ts";
 import { isValidState } from "./validation.ts";
 
-const namespace = "http://www.portalfiscal.inf.br/nfe";
 export const maxNfeXmlBytes = 5 * 1024 * 1024;
-
-function children(node: Element | undefined, name: string) {
-  return Array.from(node?.childNodes ?? []).filter((candidate): candidate is Element =>
-    candidate.nodeType === 1 && (candidate as Element).namespaceURI === namespace && (candidate as Element).localName === name
-  );
-}
-
-function child(node: Element | undefined, name: string) {
-  const matches = children(node, name);
-  return matches.length === 1 ? matches[0] : undefined;
-}
-const value = (node: Element | undefined, name: string) => child(node, name)?.textContent?.trim() ?? "";
 
 function partyDocument(node: Element | undefined) {
   const document = value(node, "CNPJ") || value(node, "CPF");
@@ -36,14 +23,11 @@ function decimal(raw: string) {
   return amount >= 0 && amount < 1e11 ? amount : null;
 }
 
-export function readNfeTripImport(xml: string) {
+export function readNfeTripImport(xml: string, expected?: { key: string; environment: 1 | 2 }) {
   const malformed = { data: undefined, error: "Selecione o XML processado da NF-e, com protocolo de autorização." } as const;
-  if (!xml || xml.length > maxNfeXmlBytes || /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) return malformed;
-  let invalid = false;
-  const mark = () => { invalid = true; };
-  const doc = new DOMParser({ errorHandler: { warning: mark, error: mark, fatalError: mark } }).parseFromString(xml, "application/xml");
-  const root = doc.documentElement;
-  if (invalid || root?.namespaceURI !== namespace || root.localName !== "nfeProc") return malformed;
+  if (!xml || xml.length > maxNfeXmlBytes) return malformed;
+  const root = parseNfeXml(xml);
+  if (root?.namespaceURI !== nfeNamespace || root.localName !== "nfeProc") return malformed;
 
   const info = child(child(root, "NFe"), "infNFe");
   const id = info?.getAttribute("Id") ?? "";
@@ -53,6 +37,7 @@ export function readNfeTripImport(xml: string) {
     return { data: undefined, error: "Este arquivo não contém uma NF-e modelo 55 com chave válida." } as const;
   }
   if (value(protocol, "chNFe") !== key || !["100", "150"].includes(value(protocol, "cStat")) || !/^\d{15,17}$/.test(value(protocol, "nProt"))) return malformed;
+  if (expected && (key !== expected.key || value(child(info, "ide"), "tpAmb") !== String(expected.environment) || value(protocol, "tpAmb") !== String(expected.environment))) return malformed;
 
   const emit = child(info, "emit");
   const dest = child(info, "dest");
@@ -76,3 +61,5 @@ export function readNfeTripImport(xml: string) {
     weight: weight > 0 && weight < 1e11 ? String(Math.round(weight * 10_000) / 10_000) : ""
   } } as const;
 }
+
+export type NfeTripImport = NonNullable<ReturnType<typeof readNfeTripImport>["data"]>;

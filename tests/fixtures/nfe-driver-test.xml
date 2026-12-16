@@ -2,7 +2,7 @@
 <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
   <NFe>
     <infNFe Id="NFe31261204252011000110550010000000011000000007" versao="4.00">
-      <ide><mod>55</mod></ide>
+      <ide><mod>55</mod><tpAmb>2</tpAmb></ide>
       <emit>
         <CNPJ>04252011000110</CNPJ>
         <enderEmit><cMun>3170206</cMun><xMun>Uberlandia</xMun><UF>MG</UF></enderEmit>
