@@ -10,9 +10,10 @@
 
 ## Verificacao do piloto
 
-- Entrar como motorista no celular, criar uma viagem com clientes e veiculo ativos, fotografar as barras do DANFE de perto, com as pontas visiveis, ou digitar a chave.
-- Se o DANFE estiver em PDF, selecionar uma captura nitida da area do codigo de barras ou colar os 44 digitos da chave. A imagem e processada no proprio navegador.
-- Usar **Ler chave impressa** para fotografar ou selecionar somente a linha com os 44 numeros. O OCR e carregado sob demanda no navegador e so aceita uma chave de NF-e com digito verificador valido.
+- Entrar como motorista no celular, criar uma viagem com clientes e veiculo ativos e usar **Fotografar DANFE** ou **Selecionar imagem**. O leitor busca barras, QR Code com chave embutida e, se necessario, os numeros impressos.
+- Fotografar de perto, com o codigo completo ou a linha dos 44 numeros. Se o DANFE estiver em PDF, tambem e possivel colar a chave diretamente. A foto e processada no navegador e nenhum link do QR Code e aberto.
+- Conferir a chave: o piloto aceita NF-e modelo 55, nao NFC-e modelo 65.
+- **Importar XML da NF-e** le o arquivo processado no navegador e sugere a rota, carga, peso e valor quando presentes. Somente os documentos dos participantes vao ao ERP para localizar cadastros ativos da empresa. O motorista confere os dados e completa frete, veiculo e saida. A chave sozinha nao consulta a SEFAZ.
 - Selecionar a origem pelo nome na lista de municipios de MG. O codigo IBGE vem da tabela oficial, sem consulta externa durante o preenchimento.
 - Conferir origem/destino, peso, carga e frete. Se a foto trouxer a chave, isso nao implica importacao dos dados do XML da NF-e.
 - Emitir e aguardar o retorno da homologacao. Em retorno inconclusivo, consultar a chave. Somente quando a SEFAZ confirmar que nao encontrou o documento o mesmo XML pode ser retransmitido.

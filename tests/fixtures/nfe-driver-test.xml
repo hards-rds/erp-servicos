@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
+  <NFe>
+    <infNFe Id="NFe31261204252011000110550010000000011000000007" versao="4.00">
+      <ide><mod>55</mod></ide>
+      <emit>
+        <CNPJ>04252011000110</CNPJ>
+        <enderEmit><cMun>3170206</cMun><xMun>Uberlandia</xMun><UF>MG</UF></enderEmit>
+      </emit>
+      <dest>
+        <CNPJ>11222333000181</CNPJ>
+        <enderDest><cMun>3170107</cMun><xMun>Uberaba</xMun><UF>MG</UF></enderDest>
+      </dest>
+      <retirada><cMun>3148004</cMun><xMun>Patos de Minas</xMun><UF>MG</UF></retirada>
+      <entrega><cMun>3509502</cMun><xMun>Campinas</xMun><UF>SP</UF></entrega>
+      <det nItem="1"><prod><xProd>Caixa de teste</xProd></prod></det>
+      <total><ICMSTot><vProd>1250.50</vProd><vNF>1400.00</vNF></ICMSTot></total>
+      <transp>
+        <vol><pesoB>10.500</pesoB></vol>
+        <vol><pesoB>5.225</pesoB></vol>
+      </transp>
+    </infNFe>
+  </NFe>
+  <protNFe versao="4.00"><infProt>
+    <tpAmb>2</tpAmb><chNFe>31261204252011000110550010000000011000000007</chNFe>
+    <nProt>131260000000001</nProt><cStat>100</cStat>
+  </infProt></protNFe>
+</nfeProc>

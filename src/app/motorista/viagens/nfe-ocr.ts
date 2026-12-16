@@ -41,7 +41,7 @@ export async function readPrintedNfeKey(file: File): Promise<string | null> {
       worker = instance;
       await worker.setParameters({
         tessedit_char_whitelist: "0123456789",
-        tessedit_pageseg_mode: PSM.SINGLE_LINE
+        tessedit_pageseg_mode: canvas.width >= canvas.height * 3 ? PSM.SINGLE_LINE : PSM.SPARSE_TEXT
       });
       const { data } = await worker.recognize(canvas);
       return nfeKeyFromPrintedText(data.text);

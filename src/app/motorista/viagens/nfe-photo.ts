@@ -54,12 +54,12 @@ export async function readNfePhoto(file: File): Promise<NfeBarcodeResult> {
       [header, 0], [headerOnRight, -90], [headerOnLeft, 90],
       ...angledCrops.flatMap((crop) => deskewAngles.map((angle) => [crop, angle] as const))
     ];
-    let status: "not_found" | "invalid_key" = "not_found";
+    let status: "not_found" | "invalid_key" | "nfce" = "not_found";
     for (const [crop, angle] of attempts) {
       const pixels = photoLuminance(canvas, image, crop, angle);
-      const result = readNfeBarcode(pixels, canvas.width, canvas.height);
+      const result = readNfeBarcode(pixels, canvas.width, canvas.height, angle === 0);
       if (result.status === "ok") return result;
-      if (result.status === "invalid_key") status = result.status;
+      if (result.status === "nfce" || (status === "not_found" && result.status === "invalid_key")) status = result.status;
     }
     return { status };
   } finally {
