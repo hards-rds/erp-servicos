@@ -11,6 +11,8 @@
 ## Verificacao do piloto
 
 - Entrar como motorista no celular, criar uma viagem com clientes e veiculo ativos, fotografar as barras do DANFE de perto, com as pontas visiveis, ou digitar a chave.
+- Se o DANFE estiver em PDF, selecionar uma captura nitida da area do codigo de barras ou colar os 44 digitos da chave. A imagem e processada no proprio navegador.
+- Usar **Ler chave impressa** para fotografar ou selecionar somente a linha com os 44 numeros. O OCR e carregado sob demanda no navegador e so aceita uma chave de NF-e com digito verificador valido.
 - Selecionar a origem pelo nome na lista de municipios de MG. O codigo IBGE vem da tabela oficial, sem consulta externa durante o preenchimento.
 - Conferir origem/destino, peso, carga e frete. Se a foto trouxer a chave, isso nao implica importacao dos dados do XML da NF-e.
 - Emitir e aguardar o retorno da homologacao. Em retorno inconclusivo, consultar a chave. Somente quando a SEFAZ confirmar que nao encontrou o documento o mesmo XML pode ser retransmitido.

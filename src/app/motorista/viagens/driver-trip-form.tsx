@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Check, Save } from "lucide-react";
+import { Camera, Check, ImagePlus, Save, ScanText } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { normalizeNfeKey } from "@/domains/transport/nfe-key";
@@ -13,8 +13,11 @@ export type TripInitial = { id: string; senderId: string; recipientId: string; v
 const scanMessage = {
   idle: "",
   reading: "Lendo código de barras...",
+  reading_text: "Lendo os números da chave...",
   ok: "Chave lida.",
-  not_found: "Código não lido. Fotografe de perto só as barras do DANFE, com as duas pontas visíveis, ou digite a chave.",
+  not_found: "Código não lido. Tente fotografar os números impressos da chave ou cole os 44 dígitos.",
+  text_not_found: "Não encontrei uma chave válida. Fotografe apenas a linha com os 44 números, ou cole a chave.",
+  ocr_unavailable: "Não foi possível ler os números neste momento. Cole ou digite os 44 dígitos da chave.",
   invalid_key: "O código lido não contém uma chave válida de NF-e. Confira o código de barras do DANFE ou digite a chave.",
   invalid_image: "Não foi possível abrir a foto. Tire outra foto ou selecione uma imagem JPG ou PNG.",
   too_large: "Foto acima de 20 MB. Tire outra foto ou selecione uma imagem menor."
@@ -26,32 +29,42 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
   const [originCity, setOriginCity] = useState(initial.originCity);
   const [destination, setDestination] = useState({ city: initial.destinationCity, code: initial.destinationCode, state: initial.destinationState });
   const [scan, setScan] = useState<keyof typeof scanMessage>("idle");
+  const scanning = scan === "reading" || scan === "reading_text";
   const scanId = useRef(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  async function readBarcode(event: ChangeEvent<HTMLInputElement>) {
+  async function readPhoto(event: ChangeEvent<HTMLInputElement>, mode: "barcode" | "text" = "barcode") {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     if (!file) return;
     const requestId = ++scanId.current;
     setKey("");
     if (file.size > 20_000_000) { setScan("too_large"); return; }
-    setScan("reading");
+    setScan(mode === "text" ? "reading_text" : "reading");
     try {
+      if (mode === "text") {
+        const { readPrintedNfeKey } = await import("./nfe-ocr");
+        const found = await readPrintedNfeKey(file);
+        if (requestId !== scanId.current) return;
+        if (found) setKey(found);
+        setScan(found ? "ok" : "text_not_found");
+        return;
+      }
+
       const { readNfePhoto } = await import("./nfe-photo");
       const result = await readNfePhoto(file);
       if (requestId !== scanId.current) return;
       if (result.status === "ok") setKey(result.key);
       setScan(result.status);
     } catch {
-      if (requestId === scanId.current) setScan("invalid_image");
+      if (requestId === scanId.current) setScan(mode === "text" ? "ocr_unavailable" : "invalid_image");
     }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || scan === "reading") return;
+    if (saving || scanning) return;
     if (!normalizeNfeKey(key)) { setError("Confira os 44 digitos da chave da NF-e."); return; }
     const data = new FormData(event.currentTarget);
     if (!data.get("originCityCode")) {
@@ -75,8 +88,21 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
     <input type="hidden" name="tripId" value={initial.id} />
     <fieldset className={styles.step}><legend>NF-e e carga</legend><div className={styles.grid}>
       <div className={styles.wide}>
-        <div className={styles.actions}><label className={`${styles.cameraButton} ghost-button`}><Camera size={18} /> Fotografar codigo da NF-e<input type="file" accept="image/*" capture="environment" aria-label="Fotografar o codigo de barras da NF-e" onChange={readBarcode} disabled={scan === "reading"} /></label></div>
-        {scan !== "idle" ? <p role="status" className={scan === "reading" || scan === "ok" ? "muted" : "form-error"}>{scanMessage[scan]}</p> : null}
+        <div className={styles.actions}>
+          <label className={`${styles.cameraButton} ghost-button`}>
+            <Camera aria-hidden="true" size={18} /> Fotografar barras
+            <input type="file" accept="image/*" capture="environment" aria-label="Fotografar o código de barras da NF-e" onChange={readPhoto} disabled={scanning} />
+          </label>
+          <label className={`${styles.cameraButton} ghost-button`}>
+            <ScanText aria-hidden="true" size={18} /> Ler chave impressa
+            <input type="file" accept="image/*" aria-label="Ler os números impressos da chave da NF-e" onChange={(event) => readPhoto(event, "text")} disabled={scanning} />
+          </label>
+          <label className={`${styles.cameraButton} ghost-button`}>
+            <ImagePlus aria-hidden="true" size={18} /> Selecionar imagem
+            <input type="file" accept="image/*" aria-label="Selecionar imagem do DANFE" onChange={readPhoto} disabled={scanning} />
+          </label>
+        </div>
+        {scan !== "idle" ? <p role="status" className={scanning || scan === "ok" ? "muted" : "form-error"}>{scanMessage[scan]}</p> : null}
         <label>Chave da NF-e<input name="accessKey" inputMode="numeric" autoComplete="off" value={key} onChange={(e) => {
           scanId.current++;
           setKey(e.target.value.replace(/\D/g, "").slice(0, 44));
@@ -102,6 +128,6 @@ export function DriverTripForm({ initial, clients, vehicles }: { initial: TripIn
       <label>IBGE do destino<input name="destinationCityCode" value={destination.code} onChange={(e) => setDestination({ ...destination, code: e.target.value })} inputMode="numeric" pattern="[0-9]{7}" required /></label>
     </div></fieldset>
     {error ? <p className="form-error" role="alert">{error}</p> : null}
-    <button className="primary-button" type="submit" disabled={saving || scan === "reading"}>{saving ? <Check size={18} /> : <Save size={18} />} {saving ? "Salvando..." : "Salvar e conferir"}</button>
+    <button className="primary-button" type="submit" disabled={saving || scanning}>{saving ? <Check size={18} /> : <Save size={18} />} {saving ? "Salvando..." : "Salvar e conferir"}</button>
   </form>;
 }

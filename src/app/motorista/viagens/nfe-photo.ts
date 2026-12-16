@@ -47,10 +47,12 @@ export async function readNfePhoto(file: File): Promise<NfeBarcodeResult> {
     const header = [0.25, 0, 0.75, 0.45] as const;
     const headerOnRight = [0.55, 0.25, 0.45, 0.75] as const;
     const headerOnLeft = [0, 0, 0.45, 0.75] as const;
+    const deskewAngles = [-8, 8, -16, 16] as const;
+    const angledCrops = image.naturalWidth > 1.8 * image.naturalHeight ? [fullFrame] : [header, fullFrame];
     const attempts: ReadonlyArray<readonly [Crop, number]> = [
       [fullFrame, 0], [fullFrame, -90], [fullFrame, 90],
       [header, 0], [headerOnRight, -90], [headerOnLeft, 90],
-      [header, -8], [header, 8], [fullFrame, -8], [fullFrame, 8]
+      ...angledCrops.flatMap((crop) => deskewAngles.map((angle) => [crop, angle] as const))
     ];
     let status: "not_found" | "invalid_key" = "not_found";
     for (const [crop, angle] of attempts) {

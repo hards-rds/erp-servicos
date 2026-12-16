@@ -5,6 +5,7 @@
 .master-password.local
 supabase/.temp
 .next
+/public/ocr-v7/
 node_modules
 dist
 coverage

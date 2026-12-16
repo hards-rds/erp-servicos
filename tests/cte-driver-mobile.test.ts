@@ -7,7 +7,7 @@ import { mobileCteDefaults, readMobileTripForm } from "../src/domains/transport/
 import { findMgMunicipality, searchMgMunicipalities } from "../src/domains/transport/municipalities-mg.ts";
 import { mgMunicipalityRows } from "../src/domains/transport/municipalities-mg-data.ts";
 import { readNfeBarcode } from "../src/domains/transport/nfe-barcode.ts";
-import { normalizeNfeKey } from "../src/domains/transport/nfe-key.ts";
+import { accessKeyDigit, nfeKeyFromPrintedText, normalizeNfeKey } from "../src/domains/transport/nfe-key.ts";
 import { cteBarcodeWidths } from "../src/lib/pdf/dacte.ts";
 
 const key = "31261204252011000110550010000000011000000007";
@@ -44,6 +44,18 @@ test("reads a real Code 128C bitmap and accepts only correct model 55 keys", () 
   assert.deepEqual(readNfeBarcode(pixels, width, height), { status: "not_found" });
   assert.equal(normalizeNfeKey(`${key.slice(0, -1)}0`), null);
   assert.equal(normalizeNfeKey("31261211222333000181570010000000011123456786"), null);
+});
+
+test("accepts only a unique valid NF-e key in OCR text without guessing digits", () => {
+  const groupedKey = key.match(/.{4}/g)!.join(" ");
+  assert.equal(nfeKeyFromPrintedText(`CHAVE DE ACESSO\n${groupedKey}\n`), key);
+  assert.equal(nfeKeyFromPrintedText(`${key}\n${groupedKey}`), key);
+  assert.equal(nfeKeyFromPrintedText(`1 ${groupedKey}`), null);
+  assert.equal(nfeKeyFromPrintedText(groupedKey.replace("3126", "3I26")), null);
+  assert.equal(nfeKeyFromPrintedText(`${key.slice(0, -1)}0`), null);
+  assert.equal(nfeKeyFromPrintedText(`${key.slice(0, 22)}\n${key.slice(22)}`), null);
+  const otherBase = `${key.slice(0, -2)}1`;
+  assert.equal(nfeKeyFromPrintedText(`${key}\n${otherBase}${accessKeyDigit(otherBase)}`), null);
 });
 
 test("validates the mobile trip and handles comma and period decimals without changing values", () => {

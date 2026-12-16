@@ -12,3 +12,13 @@ export function normalizeNfeKey(text: string) {
   const clean = text.trim().replace(/[\s.-]/g, "");
   return validNfeKey(clean) ? clean : null;
 }
+
+export function nfeKeyFromPrintedText(text: string) {
+  const keys = new Set<string>();
+  // Keep runs separate so nearby document numbers cannot be joined into a key.
+  for (const [run] of text.matchAll(/\d(?:[\d.\u00a0 \t-]*\d)?/g)) {
+    const key = normalizeNfeKey(run);
+    if (key) keys.add(key);
+  }
+  return keys.size === 1 ? keys.values().next().value ?? null : null;
+}
