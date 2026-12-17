@@ -3,8 +3,11 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { DriverActionButton } from "@/components/transport/driver-action-button";
 import { cteMailMayRetry } from "@/domains/transport/cte-email";
+import { mdfePilotEnabled } from "@/domains/transport/mdfe-mg";
 import { getTransportDriverContext, readDriverTrip } from "@/lib/transport/driver-access";
 import { readDriverTripCte } from "@/lib/transport/driver-cte";
+import { readDriverMdfe } from "@/lib/transport/driver-mdfe";
+import { DriverMdfeSection } from "./driver-mdfe-section";
 import styles from "../../motorista.module.css";
 
 const statusLabel: Record<string, string> = { autorizado: "Autorizado", rejeitado: "Rejeitado", enfileirado: "Aguardando SEFAZ", validado: "Pronto para emitir", rascunho: "Nao emitido" };
@@ -17,7 +20,7 @@ const messages: Record<string, string> = {
 };
 const emailStatus: Record<string, string> = { enviado: "Enviado ao endereco interno", enviando: "Envio em andamento", pendente: "Aguardando envio", erro: "Falha no envio", incerto: "Envio nao confirmado" };
 
-export default async function DriverTripPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string }> }) {
+export default async function DriverTripPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ status?: string; mdfe?: string }> }) {
   const [access, { id }, query] = await Promise.all([getTransportDriverContext(), params, searchParams]);
   if (!access.ok) redirect("/motorista");
   const trip = await readDriverTrip(access, id);
@@ -26,11 +29,13 @@ export default async function DriverTripPage({ params, searchParams }: { params:
   const authorized = cte?.status === "autorizado";
   const pending = cte?.status === "enfileirado";
   const editable = ["planejada", "carregamento"].includes(trip.status) && !authorized && !pending;
-  const [{ data: vehicle }, { data: payer }, { data: ref }, { data: mail }] = await Promise.all([
+  const mdfeEnabled = mdfePilotEnabled(access.companyId);
+  const [{ data: vehicle }, { data: payer }, { data: ref }, { data: mail }, mdfe] = await Promise.all([
     access.db.from("transport_vehicles").select("plate").match({ company_id: access.companyId, id: trip.vehicle_id }).maybeSingle(),
     access.db.from("clients").select("legal_name").match({ company_id: access.companyId, id: trip.client_id }).maybeSingle(),
     access.db.from("transport_trip_documents").select("access_key").match({ company_id: access.companyId, trip_id: id, document_type: "nfe" }).limit(1).maybeSingle(),
-    authorized ? access.db.from("cte_homologation_emails").select("status,error_message,updated_at").match({ company_id: access.companyId, cte_id: cte.id }).maybeSingle() : Promise.resolve({ data: null })
+    authorized ? access.db.from("cte_homologation_emails").select("status,error_message,updated_at").match({ company_id: access.companyId, cte_id: cte.id }).maybeSingle() : Promise.resolve({ data: null }),
+    mdfeEnabled ? readDriverMdfe(access, id).then((doc) => ({ doc, unavailable: false })).catch(() => ({ doc: null, unavailable: true })) : null
   ]);
   const emailEnabled = process.env.CTE_HOMOLOGATION_EMAIL_ENABLED === "true";
   const mailStale = mail?.status === "enviando" && Date.now() - Date.parse(mail.updated_at) > 300_000;
@@ -56,6 +61,7 @@ export default async function DriverTripPage({ params, searchParams }: { params:
         {pending && cte.response_payload?.consultedNotFound === true ? <DriverActionButton action="retry" label="Reenviar mesmo XML" secondary /> : null}
       </form> : null}
     </fieldset>
+    {mdfe ? <DriverMdfeSection tripId={id} tripStatus={trip.status} hasTrailer={Boolean(trip.trailer_id)} destination={`${trip.destination_city}/${trip.destination_state}`} cte={cte} outcome={query.mdfe} {...mdfe} /> : null}
     {authorized ? <fieldset className={styles.step}><legend>E-mail interno</legend>
       <p>{mailStale ? "Envio nao confirmado; confira a caixa interna." : mail ? emailStatus[mail.status] : emailEnabled ? "Aguardando envio" : "Envio nao habilitado"}</p>
       {mail?.error_message ? <p className="muted">{mail.error_message}</p> : null}

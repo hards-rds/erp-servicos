@@ -68,7 +68,7 @@ export async function inspectRuntimeCertificate(companyId: string): Promise<Runt
   }
 }
 
-export async function loadRuntimeCertificate(companyId: string, purpose: "nfse" | "cte" | "nfe-dfe" = "nfse"): Promise<{
+export async function loadRuntimeCertificate(companyId: string, purpose: "nfse" | "cte" | "nfe-dfe" | "mdfe" = "nfse"): Promise<{
   certificate?: NfseRuntimeCertificate;
   error?: string;
 }> {

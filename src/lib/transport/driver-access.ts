@@ -26,6 +26,6 @@ export type DriverAccess = Extract<Awaited<ReturnType<typeof getTransportDriverC
 
 export async function readDriverTrip(access: DriverAccess, tripId: string) {
   if (!transportUuid.test(tripId)) return null;
-  const { data } = await access.db.from("transport_trips").select("id,trip_number,client_id,sender_client_id,recipient_client_id,vehicle_id,payer_role,status,cargo_description,gross_weight_kg,cargo_value,freight_value,origin_city,origin_state,origin_city_code,destination_city,destination_state,destination_city_code,scheduled_departure_at").match({ company_id: access.companyId, driver_id: access.driverId, id: tripId }).maybeSingle();
+  const { data } = await access.db.from("transport_trips").select("id,trip_number,client_id,sender_client_id,recipient_client_id,vehicle_id,trailer_id,payer_role,status,cargo_description,gross_weight_kg,cargo_value,freight_value,origin_city,origin_state,origin_city_code,destination_city,destination_state,destination_city_code,scheduled_departure_at").match({ company_id: access.companyId, driver_id: access.driverId, id: tripId }).maybeSingle();
   return data;
 }
